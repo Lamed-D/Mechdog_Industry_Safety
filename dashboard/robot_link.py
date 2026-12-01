@@ -250,7 +250,12 @@ class RobotLink:
             self._link_fault("telemetry_stale")
         if self.ack_wait_since is not None and now - self.ack_wait_since >= settings.LINK_TIMEOUT_MS / 1000:
             self._link_fault("ack_stalled")
-        if self.emergency:
+        if self.emergency and self.pending_led is not None and self.fresh():
+            # LED 는 움직이지 않는 명령이라 비상 정지 중에도 한 번 끼워 보냄(본체는 잠김 중에도 LED 를 받음).
+            # 다음 주기부터 다시 ESTOP 을 보냄. 비상 정지 직전 색(예: 초록)이 남아 있던 문제 수정
+            payload = self._command("LED", *self.pending_led)
+            self.led, self.pending_led = self.pending_led, None
+        elif self.emergency:
             payload = self._command("ESTOP")
         elif not self.fresh():
             self.intent = None

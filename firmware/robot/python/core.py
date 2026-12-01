@@ -56,6 +56,8 @@ class Robot:
         self.action_name = None       # 끝났다고 확인되지 않은 동작 그룹. 확인 전에는 래치 때마다 stop_action
         self.action_started = None
         self.action_max_end = None    # 동작 그룹의 최대 끝 시각
+        self.bow_step = None          # 인사(POSE bow) 단계: 1 숙임, 2 세움. None 이면 인사 아님
+        self.bow_next = None          # 다음 단계 시각
         self.reset_block_until = None  # 동작 중 래치가 걸렸을 때 이 시각 전에는 RESET 거부
         self.need_default_pose = False
         self.link_armed = False       # 첫 명령을 받은 뒤부터 통신 끊김 감시
@@ -90,7 +92,7 @@ class Robot:
         return deadline is not None and self._diff(deadline, self._now()) > 0
 
     def busy(self):
-        return self.action_name is not None or self._before(self.action_until)
+        return self.action_name is not None or self.bow_step is not None or self._before(self.action_until)
 
     def state(self):
         if self.latched:
@@ -117,6 +119,7 @@ class Robot:
     def _latch(self, reason):
         """정지 + 래치. estop 은 RESET 전까지 다른 사유로 덮지 않음 (5.2절)."""
         try:
+            self.bow_step = self.bow_next = None  # 인사 중이면 그 자리에서 멈춤(세우기 동작도 보내지 않음)
             if self.action_name is not None:
                 # 동작 그룹이 끝났다고 확인되지 않았으면 멈추고, 최대 시간까지 RESET 을 막음
                 if self.action_max_end is not None and self._before(self.action_max_end):
@@ -277,9 +280,55 @@ class Robot:
         self.action_max_end = self.clock.ticks_add(self.action_started, self.cfg.ACTION_DURATION_MS[name])
         self.action_until = self.action_max_end
         self.need_default_pose = True
-        self.motion.action(name)
+        try:
+            self.motion.action(name)
+        except Exception as error:
+            # 실물(로봇 B): 메모리가 모자라면 제조사 동작 함수가 스레드를 못 만들어 실패(can't create thread).
+            # 동작은 시작되지 않았으므로 래치하지 않고 건너뛰어 그 자리에 섬. 노트북에는 action_failed 경고
+            print("action error:", repr(error))
+            self.action_name = self.action_started = self.action_max_end = self.action_until = None
+            self.need_default_pose = False
+            self.events.add("action_failed")
+            return
+        # 동작 호출이 오래 걸려도 그동안 밀린 시간으로 link_lost 래치가 걸리지 않게 함(최대 시간은 감시가 막음)
+        self.last_accept = self._now()
+
+    def _bow(self):
+        """인사: 공식 transform 으로 앞으로 숙임. 세우기는 _check_bow 가 시간에 맞춰 보냄(루프를 막지 않음)."""
+        if self.moving:
+            self._stop()
+        now = self._now()
+        self.need_default_pose = True  # 끝나면 노트북이 기본 자세를 요청하고, 아니면 첫 MOVE 전에 스스로 잡음
+        self.bow_step = 1
+        self.bow_next = self.clock.ticks_add(now, self.cfg.BOW_MOVE_MS + self.cfg.BOW_HOLD_MS)
+        try:
+            self.motion.lean(self.cfg.BOW_PITCH_DEG, self.cfg.BOW_MOVE_MS)
+        except Exception as error:
+            print("bow error:", repr(error))
+            self.bow_step = self.bow_next = None
+            self.events.add("action_failed")
+            return
+        self.last_accept = self._now()  # transform 이 오래 걸려도 link_lost 로 보지 않게
+
+    def _check_bow(self, now):
+        if self.bow_step is None or self._diff(now, self.bow_next) < 0:
+            return
+        if self.bow_step == 1:
+            self.bow_step = 2
+            self.bow_next = self.clock.ticks_add(now, self.cfg.BOW_RISE_MS)
+            try:
+                self.motion.lean(0, self.cfg.BOW_MOVE_MS)
+            except Exception as error:
+                print("bow error:", repr(error))
+                self.bow_step = self.bow_next = None
+                self.events.add("action_failed")
+        else:
+            self.bow_step = self.bow_next = None
 
     def _pose(self, pose):
+        if pose == "bow":
+            self._bow()
+            return
         name = proto.POSE_ACTION[pose]
         if name is not None:
             self._action(name)
@@ -317,10 +366,14 @@ class Robot:
         if self.roles.expire():
             self._latch("link_lost")
         self._check_action(now)
+        self._check_bow(now)
         if not wifi_connected and self.wifi_ok:
             self._latch("link_lost")
         self.wifi_ok = wifi_connected
-        if self.link_armed and self._diff(now, self.last_accept) > self.cfg.LINK_TIMEOUT_MS:
+        # 동작 그룹(인사 등) 진행 중에는 동작 최대 시간까지만 통신 감시를 미룸. 지나면 원래대로 link_lost 래치
+        in_action = ((self.action_name is not None and self.action_max_end is not None
+                      and self._before(self.action_max_end)) or self.bow_step is not None)
+        if self.link_armed and not in_action and self._diff(now, self.last_accept) > self.cfg.LINK_TIMEOUT_MS:
             self.link_armed = False
             self._latch("link_lost")
         if self.moving and (self.latched or self._diff(now, self.last_move) > self.cfg.MOVE_HOLD_MS):

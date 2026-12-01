@@ -1,8 +1,9 @@
 # 부품 조립과 반복 루프. 하드웨어 모듈은 main.py 가 넘겨 줍니다.
-# 스레드는 감시 하나만 Hiwonder.startMain 으로 만들고(Wi-Fi 보다 먼저), 명령·텔레메트리·라이다 중계·비전 읽기는
-# main.py 의 시작 스레드에서 run() 한 루프로 차례로 돕니다. 실물(2026-11-22)에서 순정 펌웨어 + Wi-Fi 뒤에는
-# 시스템 메모리(free heap 52 bytes)가 모자라 두 번째 스레드부터 "can't create thread" 였기 때문입니다.
-# 감시가 수신과 다른 스레드라 수신 루프가 멈춰도 600 ms 뒤 정지합니다(ai/protocol.md 5.1절).
+# 실물(2026-11-22)에서 순정 펌웨어 + Wi-Fi 뒤에는 시스템 메모리(free heap 52 bytes)가 모자라 두 번째 스레드부터
+# "can't create thread" 였습니다. 또 실물(2026-11-30, 로봇 B REPL)에서 제조사 action_run 이 안에서 스레드를 새로
+# 만들다 같은 오류로 실패해 인사(동작 그룹)를 못 했습니다. 그래서 따로 띄우던 감시 스레드를 없애고, 감시(tick)를
+# main.py 의 시작 스레드 run() 한 루프 안에서 WATCHDOG_PERIOD_MS 마다 돌려 동작 그룹용 스레드 자리를 비워 둡니다.
+# 수신·전송은 막히지 않는(non-blocking) 호출이라 감시가 늦어지지 않는 것을 전제로 합니다(실물 미검증).
 
 from comm import Link
 from core import Robot
@@ -49,6 +50,7 @@ class App:
         self.next_vision_ms = None
         self.sonar = sonar
         self.next_sonar_ms = None
+        self.next_watchdog_ms = None
         self.vision_status = {"status": "unknown", "reason": "not_read"}
         self.ready = False
         self.startup_failed = False
@@ -58,7 +60,7 @@ class App:
             raise RuntimeError("startup already attempted; restart required")
         try:
             self.motion.stop()
-            start_main(self.watchdog_loop)  # Wi-Fi 가 메모리를 쓰기 전에 감시 스레드부터
+            # 감시는 run() 루프 안에서 돌림(스레드를 만들지 않음). start_main 인자는 main.py 호환을 위해 받기만 함
             self.link.start()
             self._update_conditions()
             self.ready = True
@@ -114,8 +116,22 @@ class App:
         부분마다 실패 처리를 따로 해서, 라이다·비전 문제로 로봇을 멈추지 않습니다(통신 실패만 fail_safe)."""
         try:
             self.comm_step()
-        except Exception:
-            self.robot.fail_safe()
+        except Exception as error:
+            # 오류 내용을 편집기 화면(REPL)에 남김. 실물(로봇 B): 인사 동작 스레드가 뜬 직후 0.1초 만에 link_lost 래치
+            # → 동작 중 메모리가 모자라 송수신이 실패하는 것으로 의심. 동작 그룹 진행 중에는 이번 주기만 건너뛰고,
+            # 통신이 계속 죽어 있으면 동작 최대 시간 뒤 감시가 원래대로 link_lost 래치함
+            print("comm_step error:", repr(error))
+            if not self.robot.busy():
+                self.robot.fail_safe()
+        now = self.clock.ticks_ms()
+        if self.next_watchdog_ms is None or self.clock.ticks_diff(now, self.next_watchdog_ms) >= 0:
+            # 감시(통신 끊김·배터리·동작 종료·이동 유효시간)를 같은 루프에서 WATCHDOG_PERIOD_MS 마다
+            self.next_watchdog_ms = self.clock.ticks_add(now, self.cfg.WATCHDOG_PERIOD_MS)
+            try:
+                self.watchdog_step()
+            except Exception as error:
+                print("watchdog error:", repr(error))
+                self.robot.fail_safe()
         if self.lidar is not None:
             try:
                 self.lidar_step()

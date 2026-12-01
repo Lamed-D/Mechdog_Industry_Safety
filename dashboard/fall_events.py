@@ -8,7 +8,7 @@ from time import time
 
 
 DATA_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "MechDog"
-VERDICTS = ("미검토", "쓰러짐 확인", "오탐", "판단 보류")
+VERDICTS = ("미검토", "쓰러짐 확인", "불꽃 확인", "오탐", "판단 보류")
 
 
 class FallEvents:
@@ -35,14 +35,18 @@ class FallEvents:
                     box TEXT NOT NULL, jpeg BLOB NOT NULL, PRIMARY KEY(event_id, position)
                 );
             """)
+            # 사건 종류(fall 쓰러짐 / flame 불꽃). 예전 파일에는 없으므로 한 번만 추가
+            if "kind" not in [row[1] for row in db.execute("PRAGMA table_info(event)")]:
+                db.execute("ALTER TABLE event ADD COLUMN kind TEXT NOT NULL DEFAULT 'fall'")
 
-    def record(self, robot, first, second):
+    def record(self, robot, first, second, kind="fall"):
         with closing(sqlite3.connect(self.path)) as db, db:
-            event = db.execute("INSERT INTO event(robot, detected) VALUES (?, ?)",
-                               (robot, second[0])).lastrowid
+            event = db.execute("INSERT INTO event(robot, detected, kind) VALUES (?, ?, ?)",
+                               (robot, second[0], kind)).lastrowid
             for index, (received, width, height, box, jpeg) in enumerate((first, second)):
                 db.execute("INSERT INTO photo VALUES (?, ?, ?, ?, ?, ?, ?)",
                            (event, index, received, width, height, json.dumps(box), jpeg))
+        return event
 
     def page(self, before):
         if not self.path.exists():
@@ -68,6 +72,27 @@ class FallEvents:
                 if row:
                     return row[0]
         raise KeyError(event)
+
+    def delete(self, event):
+        """사건 하나와 사진 두 장을 지움(되돌릴 수 없음)."""
+        if not self.path.exists():
+            raise KeyError(event)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("DELETE FROM photo WHERE event_id=?", (event,))
+            if not db.execute("DELETE FROM event WHERE id=?", (event,)).rowcount:
+                raise KeyError(event)
+
+    def delete_all(self):
+        """모든 사건과 사진을 지우고 파일 크기도 줄임(되돌릴 수 없음). 지운 사건 수를 돌려줌."""
+        if not self.path.exists():
+            return 0
+        with closing(sqlite3.connect(self.path)) as db:
+            with db:
+                count = db.execute("SELECT count(*) FROM event").fetchone()[0]
+                db.execute("DELETE FROM photo")
+                db.execute("DELETE FROM event")
+            db.execute("VACUUM")
+        return count
 
     def review(self, event, verdict, note):
         if verdict not in VERDICTS[1:] or not isinstance(note, str) or len(note) > 1000:

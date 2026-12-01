@@ -162,8 +162,10 @@
 | `default` | `mechdog.set_default_pose()` (대시보드 "일어서기") |
 | `sit` | `mechdog.action_run("sit_dowm")` |
 | `prone` | `mechdog.action_run("go_prone")` |
+| `bow` | 인사: `mechdog.transform([0,0,0], [0,15,0], 500)`로 앞으로 숙임 → `BOW_HOLD_MS`(500 ms) 뒤 `transform([0,0,0], [0,0,0], 500)`로 세움 → `BOW_RISE_MS`(700 ms) 뒤 끝 |
 
 - `sit`·`prone`은 동작 그룹이므로 3.3절의 소요 시간·`busy` 규칙을 그대로 따릅니다.
+- `bow`는 동작 그룹이 아닙니다. 실물(로봇 B)에서 `action_run("scrape_a_bow")`가 안에서 스레드를 못 만들어 실패해서, 스레드를 만들지 않는 공식 `transform`으로 바꿨습니다. 진행 중에는 `state=action`이며 3.3절과 같이 `MOVE`·`ACTION`·`POSE`는 `busy`, `STOP`·`ESTOP`은 그 자리에서 멈춥니다(세우기도 보내지 않음). 끝난 뒤 첫 `MOVE` 전에 기본 자세를 잡습니다. 숙이는 축(문서 안에서 Roll/앞으로 엇갈림)과 `transform`이 루프를 막는 시간은 실물 미검증입니다.
 - 다른 값은 잘못된 명령(4.4절).
 
 ## 4. 로봇이 명령을 처리하는 순서
@@ -222,6 +224,7 @@ seq와 상관없이 실행한 늦은 `STOP`·`ESTOP`은 `last_cmd_seq`를 낮추
 | 이동 유효시간 `MOVE_HOLD_MS` | **600 ms** [가정] | 걷는 중인데 받아들인 `MOVE`가 600 ms 동안 없음(`PING`만 옴) | `move(0, 0)`, 래치 없음, `warn=move_stale` |
 | Wi-Fi 끊김 | 즉시 | `wlan.isconnected()`가 거짓 | `move(0, 0)` + 래치 `link_lost`, `WIFI_RETRY_MS`(3000 [가정])마다 재접속 시도 |
 
+- **동작 그룹 예외(인사)**: 로봇 B 실물에서 `action_run` 중에는 수신·TEL 전송이 멈춤을 확인했습니다(노트북 `telemetry_stale` 비상 정지, 본체 `link_lost`). 그래서 동작 그룹이 진행 중인 동안(`ACTION_DURATION_MS` 최대 시간까지)은 본체가 통신 끊김 래치를 미루고, 동작 호출이 돌아온 시점을 마지막 수신으로 봅니다. 노트북은 ACTION을 보낸 뒤 동작 최대 시간 + 0.5초 동안 TEL이 끊겨도 비상 정지·HELLO 대신 `PING`만 보냅니다. 그 시간이 지나면 원래대로 래치·비상 정지합니다. 이 사이에는 정지·비상 정지가 동작이 끝난 뒤에 적용될 수 있습니다(동작 그룹은 원래 중간에 멈출 수 없음).
 - 600 ms는 10 Hz 명령 6개분. 너무 짧으면 무선 지연으로 걷다 서다를 반복하므로 실측 왕복 지연을 보고 조정합니다.
 - 감시는 명령 수신과 **다른 스레드**(`Hiwonder.startMain`)에서 `WATCHDOG_PERIOD_MS`(20 ms, 50 ms 이하) 주기로 돌아, 수신 스레드가 멈춰도 정지합니다.
 - 공식 정지 호출이 예외로 끝나면 다음 감시 주기에 정지를 다시 시도합니다. 정지 호출이 성공하기 전까지 이동·자세·RESET을 처리하지 않으며 기존 ESTOP 사유를 유지합니다.
@@ -350,6 +353,7 @@ TEL|A|5131|3390|stopped|1|link_lost|7610|0.8|-0.2|513141|6f3a91|none|$
 | `proto` | 지원하지 않는 규약 버전의 `HELLO` |
 | `batt_low` | `LOW_BATT_WARN_MV` 미만 |
 | `batt_unknown` | 배터리 읽기 실패 |
+| `action_failed` | 동작 그룹 시작 실패(제조사 `action_run`이 스레드를 못 만듦 등). 래치하지 않고 동작을 건너뜀 |
 | `imu_unknown` | 기울기 읽기 실패 |
 | `pm_on` | Wi-Fi 절전 끄기(`PM_NONE`)가 안 돼 절전이 켜져 있음 — 지연이 클 수 있음 |
 | `lidar_uart` | 라이다 UART를 열지 못함(7절) |
