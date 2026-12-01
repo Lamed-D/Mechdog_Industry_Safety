@@ -10,11 +10,13 @@ ROLE_MIN_LEASE_MS = 100
 ROLE_MAX_LEASE_MS = 1000
 ROLE_PRIMARY, ROLE_SECONDARY, ROLE_NONE = "P", "S", "N"
 WARN_ORDER = ("clipped", "busy", "latched", "move_stale", "reset_denied", "garbage", "proto",
-              "batt_low", "batt_unknown", "imu_unknown", "pm_on", "lidar_uart", "lidar_backlog")
+              "batt_low", "batt_unknown", "imu_unknown", "pm_on", "lidar_uart", "lidar_backlog",
+              "action_failed")  # action_failed: 동작 그룹 시작 실패(메모리 부족 등), 래치 없이 건너뜀
 
 ACTION_ALLOW = ("stand_four_legs", "normal_attitude", "sit_dowm",
                 "go_prone", "nodding_motion", "scrape_a_bow")
-POSE_ACTION = {"default": None, "sit": "sit_dowm", "prone": "go_prone"}
+# "bow" = transform 으로 앞으로 숙였다 세우는 인사(동작 그룹 아님. action_run 의 스레드 생성 실패를 피함, core._bow)
+POSE_ACTION = {"default": None, "sit": "sit_dowm", "prone": "go_prone", "bow": None}
 
 # 이름 -> (seq 뒤) 인자 개수
 _ARG_COUNT = {

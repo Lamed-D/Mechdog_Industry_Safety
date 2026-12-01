@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MechDog 관제 경보</title>
+<style>
+  :root { --bg:#14171c; --panel:#1e232b; --line:#2e3540; --text:#e6e9ee; --dim:#8a93a0;
+          --ok:#3fb950; --bad:#f85149; --fall:#a020f0; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }  /* display:grid 칸도 hidden 이면 숨김(빈 사진 칸 엑박 방지) */
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.45 "Malgun Gothic",system-ui,sans-serif; word-break:keep-all; overflow-wrap:anywhere;
+         min-height:100vh; padding:16px; }
+  body.alarm { background:#5a0f12; animation:flash 1s steps(2) infinite; }
+  @keyframes flash { 50% { background:#8f1218; } }
+  h1 { font-size:18px; margin:0 0 4px; }
+  .sub { color:var(--dim); font-size:14px; margin:0 0 14px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+  .big { font-size:26px; font-weight:700; margin:0 0 6px; }
+  .ok { color:var(--ok); } .bad { color:#ffb4b0; }
+  button { width:100%; min-height:64px; border:0; border-radius:12px; font:inherit; font-size:20px; font-weight:700;
+           color:#fff; background:var(--bad); margin-top:10px; }
+  button.secondary { background:#2b323d; font-size:16px; min-height:48px; font-weight:600; }
+  button:disabled { opacity:.45; }
+  .photos { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
+  .photos figure { margin:0; }
+  .photos img { width:100%; border-radius:8px; background:#000; }
+  .photos figcaption { font-size:12px; color:var(--dim); }
+  #conn { font-size:13px; }
+</style>
+</head>
+<body>
+<h1>MechDog 관제 경보 <span id="robot"></span></h1>
+<p class="sub">이 화면은 보기와 확인만 합니다. 로봇 조종은 노트북 대시보드에서 합니다. <span id="conn"></span></p>
+
+<div class="card" id="unlock-card">
+  <p>경보음과 진동을 쓰려면 한 번 눌러 주세요. 화면을 켜 둔 상태로 두어야 알림이 옵니다.</p>
+  <button class="secondary" id="unlock">경보음·진동 켜기</button>
+</div>
+
+<div class="card" id="status-card">
+  <p class="big" id="headline">경보 없음</p>
+  <p id="detail" class="sub"></p>
+  <button id="ack" hidden>확인 (출동)</button>
+  <div class="photos" id="photos" hidden>
+    <figure><img id="p0" alt="첫 의심 사진"><figcaption>첫 의심</figcaption></figure>
+    <figure><img id="p1" alt="경보 후 사진"><figcaption>경보 후 (LED 빨강)</figcaption></figure>
+  </div>
+</div>
+
+<div class="card">
+  <p class="big" style="font-size:18px">로봇 카메라</p>
+  <p class="sub" id="cam-note"></p>
+  <img id="cam" alt="로봇 카메라" hidden style="width:100%;border-radius:8px;background:#000">
+  <button class="secondary" id="cam-toggle">카메라 보기</button>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const BY = { phone: "모바일", ntfy: "ntfy 알림", laptop: "노트북", auto: "자동(사람 일어남)" };
+let audio = null, soundOn = false, current = null, beepTimer = null, shownEvent = null;
+const clock = t => { const d = new Date(t * 1000), p = n => String(n).padStart(2, "0");
+                     return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
+
+$("unlock").onclick = () => {
+  try { audio = new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch { audio = null; }
+  soundOn = true;
+  if (navigator.vibrate) navigator.vibrate(80);
+  $("unlock-card").hidden = true;
+};
+
+function beep() {
+  if (navigator.vibrate) navigator.vibrate([400, 150, 400]);
+  if (!audio) return;
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.type = "square"; o.frequency.value = 880; g.gain.value = 0.15;
+  o.connect(g); g.connect(audio.destination);
+  o.start(); o.stop(audio.currentTime + 0.35);
+}
+function alarmSound(on) {
+  if (on && !beepTimer && soundOn) { beep(); beepTimer = setInterval(beep, 1200); }
+  if (!on && beepTimer) { clearInterval(beepTimer); beepTimer = null; if (navigator.vibrate) navigator.vibrate(0); }
+}
+
+$("ack").onclick = async () => {
+  if (!current) return;
+  $("ack").disabled = true;
+  try {
+    const r = await fetch("/api/alert/ack", { method: "POST", headers: { "Content-Type": "application/json" },
+                                              body: JSON.stringify({ seq: current.seq, by: "phone" }) });
+    if (!r.ok) throw new Error((await r.json()).error || r.status);
+  } catch (e) { $("detail").textContent = "확인 실패: " + e.message; }
+  finally { $("ack").disabled = false; poll(); }
+};
+
+async function poll() {
+  let s;
+  try {
+    s = await (await fetch("/api/alert", { cache: "no-store" })).json();
+    $("conn").textContent = "· 노트북 연결됨";
+    $("conn").className = "ok";
+  } catch {
+    $("conn").textContent = "· 노트북 연결 끊김 (핫스팟 확인)";
+    $("conn").className = "bad";
+    return;
+  }
+  $("robot").textContent = "· 로봇 " + s.robot;
+  const a = s.alarm;
+  current = a;
+  const active = !!(a && !a.acked);
+  document.body.classList.toggle("alarm", active);
+  alarmSound(active);
+  $("ack").hidden = !active;
+  if (!a) {
+    $("headline").textContent = "경보 없음"; $("headline").className = "big";
+    $("detail").textContent = "쓰러짐 감지 시 화면 경고 · 경보음 · 진동";
+    $("photos").hidden = true;
+    return;
+  }
+  if (active) {
+    $("headline").textContent = "쓰러짐 감지!"; $("headline").className = "big bad";
+    $("detail").textContent = `로봇 ${a.robot} · ${clock(a.detected)}` +
+      (s.hold > 0 ? ` · 로봇 정지 중 (이동 차단 ${Math.ceil(s.hold)}초)` : "");
+  } else {
+    $("headline").textContent = a.acked.by === "auto" ? "확인됨 (사람 일어남)" : "확인됨"; $("headline").className = "big ok";
+    $("detail").textContent = `로봇 ${a.robot} · 감지 ${clock(a.detected)} · ${BY[a.acked.by] || a.acked.by}에서 ${clock(a.acked.at)} 확인`;
+  }
+  if (a.event && shownEvent !== a.event) {
+    shownEvent = a.event;
+    const t = Date.now();
+    $("p0").src = "/api/alert/photo/0?t=" + t;
+    $("p1").src = "/api/alert/photo/1?t=" + t;
+  }
+  $("photos").hidden = !a.event;
+}
+for (const id of ["p0", "p1"]) {  // 사진을 못 불러오면 그 칸을 숨김(엑박 방지)
+  $(id).onerror = () => { $(id).closest("figure").hidden = true; };
+  $(id).onload = () => { $(id).closest("figure").hidden = false; };
+}
+// 카메라: 켰을 때만 0.5초마다 한 장씩 받음(노트북 서버가 블러 처리한 영상)
+let camOn = false, camTimer = null, camUrl = null;
+async function camFrame() {
+  if (!camOn) return;
+  try {
+    const r = await fetch("/api/alert/camera?t=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) throw new Error((await r.json()).error || r.status);
+    const blob = await r.blob();
+    if (camUrl) URL.revokeObjectURL(camUrl);
+    camUrl = URL.createObjectURL(blob);
+    $("cam").src = camUrl; $("cam").hidden = false;
+  } catch (e) { $("cam-note").textContent = "영상 없음: " + e.message; }
+  finally { if (camOn) camTimer = setTimeout(camFrame, 500); }
+}
+$("cam-toggle").onclick = () => {
+  camOn = !camOn;
+  $("cam-toggle").textContent = camOn ? "카메라 끄기" : "카메라 보기";
+  clearTimeout(camTimer);
+  if (camOn) camFrame(); else { $("cam").hidden = true; }
+};
+setInterval(async () => {
+  try {
+    const s = await (await fetch("/api/alert", { cache: "no-store" })).json();
+    $("cam-note").textContent = (s.blur_faces ? "얼굴 블러 켜짐" : "얼굴 블러 꺼짐") +
+      (s.fall_status ? " · " + s.fall_status : "");
+  } catch {}
+}, 2000);
+setInterval(poll, 1000); poll();
+</script>
+</body>
+</html>

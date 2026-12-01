@@ -45,6 +45,11 @@ ACTION_DURATION_MS = {
     "scrape_a_bow": 4000,
 }
 DEFAULT_POSE_SETTLE_MS = 600  # [가정]
+# 인사(POSE bow): 공식 transform 문서 예제 값(앞으로 15°, 500 ms)으로 숙임 → BOW_HOLD_MS 뒤 0° 로 세움 → BOW_RISE_MS 뒤 끝
+BOW_PITCH_DEG = 15
+BOW_MOVE_MS = 500
+BOW_HOLD_MS = 500   # 숙인 채 머무는 시간(사용자 결정 0.9→0.5초)
+BOW_RISE_MS = 700
 ACTION_MIN_MS = 200           # 동작 시작 뒤 이 시간이 지나야 action_is_over() 를 믿음 [가정]
 
 # 라이다 J5 -> TCP 중계(동결, 실물 미검증). 지금은 라이다를 노트북 USB에 꽂으므로 꺼 둡니다.

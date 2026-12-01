@@ -1,8 +1,12 @@
 """실제 카메라 프레임 분석과 한 바퀴 순찰 제어."""
 from contextlib import closing
+import json
 import sqlite3
 from threading import Lock, Thread
-from time import monotonic
+from time import monotonic, time
+
+LOG_SHOWN = 50   # 화면·메모리에 두는 최근 순찰 기록 수
+LOG_KEPT = 300   # 노트북 순찰 파일에 남기는 최근 기록 수(사진 포함)
 
 
 class PatrolVision:
@@ -92,19 +96,25 @@ class Patrol:
     def __init__(self, vision, calibration_path, arrive_mm=None):
         self.vision = vision
         self.calibration_path = calibration_path
-        # 임시 시험: 값이 있으면 태그 접근 모드의 도착을 태그 크기 대신 전방 초음파 거리(mm)로 판단
+        # 임시 시험: 값이 있으면 태그 접근 모드의 도착을 태그 크기 대신 전방 초음파 거리(mm)로 판단.
+        # 실행 옵션은 처음 값일 뿐이고, 자율주행 탭에서 정식(None)·임시 시험(거리)을 바꿀 수 있음
         self.arrive_mm = arrive_mm
+        self.test_mm = arrive_mm or 400  # 임시 시험을 고를 때 쓸 거리(마지막으로 고른 값)
         self.frame_jpeg = None
         self.log, self.photos, self.serial, self.found = [], {}, 0, None
         self.sizes = {}
         if calibration_path.exists():
-            with closing(sqlite3.connect(calibration_path)) as db:
+            with closing(sqlite3.connect(calibration_path)) as db, db:
+                # 순찰 기록만 있고 멈춤 크기 표가 아직 없을 수 있음
+                db.execute("CREATE TABLE IF NOT EXISTS calibration(tag INTEGER PRIMARY KEY, width REAL NOT NULL)")
                 self.sizes.update(db.execute("SELECT tag, width FROM calibration"))
         self.owner = None
         self.route = []
         self.visits = []
         self.index = 0
         self.reason = "대기 중 (아직 시작 안 함)"
+        if calibration_path.exists():
+            self._load_log()
 
     def fresh_frame(self):
         frame, jpeg = self.vision.snapshot()
@@ -114,21 +124,50 @@ class Patrol:
         return frame
 
     def note(self, ok, text, expected, tags, distance):
-        """임시 시험: 도착 확인 칸 기록(ok: True 도착, False 중단, None 발견, "start"). 사진은 메모리에만 둠.
-        --patrol-arrive-mm 이 없으면 아무것도 남기지 않음(기존 동작 그대로)."""
-        if not self.arrive_mm:
-            return
+        """순찰 기록(ok: True 도착, False 중단, None 발견, "start"). 정식·임시 시험 모두 남김.
+        노트북의 순찰 파일(log 표)에 사진과 함께 저장하고, 화면에는 최근 LOG_SHOWN 건만 둠."""
         self.serial += 1
-        self.log.append({"n": self.serial, "ok": ok, "text": text,
-                         "expected": expected, "seen": [t[0] for t in tags], "sonar_mm": distance,
-                         "size": round(max((t[2] for t in tags if t[0] == expected), default=0), 3),
-                         "offset": round(next((t[1] - .5 for t in tags if t[0] == expected), 0), 3)})
+        entry = {"n": self.serial, "t": time(), "ok": ok, "text": text,
+                 "way": ("임시 시험" if self.arrive_mm else "정식") if getattr(self, "mode", "tag") == "tag" else "선 기반",
+                 "expected": expected, "seen": [t[0] for t in tags], "sonar_mm": distance,
+                 "size": round(max((t[2] for t in tags if t[0] == expected), default=0), 3),
+                 "offset": round(next((t[1] - .5 for t in tags if t[0] == expected), 0), 3)}
+        self.log.append(entry)
         self.photos[self.serial] = self.frame_jpeg
-        while len(self.log) > 30:
+        while len(self.log) > LOG_SHOWN:
             self.photos.pop(self.log.pop(0)["n"], None)
+        try:
+            with closing(sqlite3.connect(self.calibration_path)) as db, db:
+                self._log_table(db)
+                db.execute("INSERT OR REPLACE INTO log VALUES (?, ?, ?)", (self.serial, json.dumps(entry), self.frame_jpeg))
+                db.execute("DELETE FROM log WHERE n <= ?", (self.serial - LOG_KEPT,))
+        except sqlite3.Error:
+            pass  # 저장 실패해도 순찰과 화면 기록은 계속
+
+    @staticmethod
+    def _log_table(db):
+        db.execute("CREATE TABLE IF NOT EXISTS log(n INTEGER PRIMARY KEY, data TEXT NOT NULL, jpeg BLOB)")
+
+    def _load_log(self):
+        """서버를 다시 켜도 최근 순찰 기록을 불러옴(사진은 필요할 때 파일에서 읽음)."""
+        try:
+            with closing(sqlite3.connect(self.calibration_path)) as db:
+                self._log_table(db)
+                rows = db.execute("SELECT n, data FROM log ORDER BY n DESC LIMIT ?", (LOG_SHOWN,)).fetchall()
+        except sqlite3.Error:
+            return
+        self.log = [json.loads(data) for _, data in reversed(rows)]
+        self.serial = rows[0][0] if rows else 0
 
     def photo(self, n):
-        return self.photos.get(n)
+        if self.photos.get(n):
+            return self.photos[n]
+        try:
+            with closing(sqlite3.connect(self.calibration_path)) as db:
+                row = db.execute("SELECT jpeg FROM log WHERE n = ?", (n,)).fetchone()
+            return row[0] if row else None
+        except sqlite3.Error:
+            return None
 
     def calibrate(self):
         tags = self.fresh_frame()[4]
@@ -140,6 +179,20 @@ class Patrol:
             db.execute("CREATE TABLE IF NOT EXISTS calibration(tag INTEGER PRIMARY KEY, width REAL NOT NULL)")
             db.execute("INSERT OR REPLACE INTO calibration VALUES (?, ?)", (number, size))
         self.sizes[number] = size
+
+    def set_arrival(self, body):
+        """도착 판단 방식 선택: {"test": false} = 정식(태그 크기), {"test": true, "mm": 300~1500} = 임시 시험(초음파 거리).
+        순찰 중에는 바꾸지 않음. 방식이 바뀌면 이어서 가기·도착 확인 기록을 비움."""
+        test, mm = body.get("test"), body.get("mm", self.test_mm)
+        if self.owner:
+            raise ValueError("순찰을 멈춘 뒤 도착 방식을 바꾸세요")
+        if not isinstance(test, bool) or type(mm) is not int or not 300 <= mm <= 1500:
+            raise ValueError("도착 방식과 거리(30~150 cm)를 확인하세요")
+        new = mm if test else None
+        if new != self.arrive_mm:
+            self.index, self.visits = 0, []  # 진행만 초기화하고 순찰 기록은 남김
+        self.test_mm = mm
+        self.arrive_mm = new
 
     def start(self, body):
         mode, route, owner = (body.get(key) for key in ("mode", "route", "owner"))
@@ -163,25 +216,22 @@ class Patrol:
         self.seq = seq
         self.seen_at, self.drive = 0, (0, 0)
         self.found = None
-        if not self.arrive_mm or body.get("fresh"):
-            self.log, self.photos = [], {}  # "처음부터 다시 시작"은 진행·기록을 모두 비움
         self.sonar_ok_at = monotonic()
         self.phase = "search" if mode == "tag" else "follow"
         # 임시 시험 모드는 태그를 찾을 때까지 계속 회전(시간 제한 없음). 멈추려면 정지·비상 정지
         self.until = float("inf") if self.arrive_mm and mode == "tag" else monotonic() + 5
         self.lease = monotonic() + .9
         self.reason = f"순찰 중 (태그 {route[self.index]}부터 이어서)" if resume else "순찰 중"
-        if self.arrive_mm:
-            self.note("start", ("이어서 시작 · " if resume else "순찰 시작 · ") + " → ".join(map(str, route)),
-                      route[self.index], [], None)
+        self.note("start", ("이어서 시작 · " if resume else "순찰 시작 · ") + " → ".join(map(str, route)),
+                  route[self.index], [], None)
 
     def stop(self, link, reason):
         if self.owner:
             self.owner = None
             self.reason = reason
             link.stop()
-            if self.arrive_mm and not (self.log and reason in self.log[-1]["text"]):
-                # 임시 시험: tick 밖(배터리·화면 연결·운영자 정지 등)에서 끝난 이유도 기록
+            if not (self.log and reason in self.log[-1]["text"]):
+                # 끝난 이유 기록(시간 초과·식별 불가·배터리·화면 연결·운영자 정지 등). 같은 내용은 한 번만
                 expected = self.route[self.index] if self.index < len(self.route) else None
                 tags = self.vision.snapshot()[0][4] if self.vision.snapshot()[0] else []
                 self.note(reason.startswith("순찰 완료") or False, reason, expected, tags,
@@ -270,6 +320,10 @@ class Patrol:
                 return
             if len(target) != 1:
                 raise ValueError(f"목표 태그 {expected} 식별 불가")
+            if self.found != self.index:
+                # 정식: 이번 구간에서 목표 태그를 처음 본 순간 기록
+                self.found = self.index
+                self.note(None, f"태그 {expected} 발견 · 다가가는 중", expected, tags, link.latest.sonar_mm)
             self.phase = "follow"
             _, center, size = target[0]
             if size >= self.sizes[expected] and abs(center - .5) <= .15:
@@ -295,4 +349,4 @@ class Patrol:
                 "mode": getattr(self, "mode", None),
                 "next": self.route[nxt] if nxt < len(self.route) else None,
                 "turn": ("left" if getattr(self, "turn", 12) > 0 else "right"),
-                "calibrated": sorted(self.sizes), "arrive_mm": self.arrive_mm, "log": self.log[:]}
+                "calibrated": sorted(self.sizes), "arrive_mm": self.arrive_mm, "test_mm": self.test_mm, "log": self.log[:]}

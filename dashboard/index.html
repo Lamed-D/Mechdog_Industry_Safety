@@ -8,7 +8,8 @@
   :root { --bg:#14171c; --panel:#1e232b; --line:#2e3540; --text:#e6e9ee; --dim:#8a93a0;
           --ok:#3fb950; --warn:#d29922; --bad:#f85149; --btn:#2b323d; --btnon:#3b82f6; }
   * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 "Malgun Gothic",system-ui,sans-serif; }
+  html { background:var(--bg); min-height:100%; }  /* OBS 브라우저 소스 기본 CSS가 body 배경을 투명하게 해도 빈 곳이 검게 안 보이게 */
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 "Malgun Gothic",system-ui,sans-serif; word-break:keep-all; overflow-wrap:anywhere; }  /* 한국어는 단어 단위로 줄바꿈 */
   header { position:sticky; top:0; z-index:2; background:var(--bg); display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:10px 16px; border-bottom:1px solid var(--line); }
   header h1 { font-size:17px; margin:0; flex:1; }
   .pill { padding:3px 10px; border-radius:999px; font-size:13px; background:var(--btn); }
@@ -24,7 +25,9 @@
   .cam img + span { position:absolute; top:8px; left:50%; transform:translateX(-50%); padding:4px 8px; background:var(--bg); white-space:nowrap; }  /* 연결 중 = 위쪽 가운데, 실패 = 정가운데(flex). 영상이 뜨면 문구는 사라짐 */
   .cam-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; min-height:26px; }
   .cam-head h2 { margin:0; }
-  #camera-reconnect { padding:3px 10px; font-size:13px; }  /* 제목 줄 오른쪽 끝 */
+  .cam-meta { color:var(--dim); font-size:13px; margin:0 auto 0 4px; white-space:nowrap; }  /* 제목 바로 옆 FPS·마지막 수신 */
+  #camera-reconnect { padding:3px 10px; font-size:13px; }
+  button.danger { background:#4a1f1f; color:#ffb4b0; border-color:#7a2a2a; padding:6px 12px; }  /* 삭제 버튼 */  /* 제목 줄 오른쪽 끝 */
   .cam { max-height:60vh; margin:0 auto; }
   .top-row { grid-column:1 / -1; display:flex; gap:14px; align-items:start; }
   .top-row > section:first-child { flex:0 1 calc(60vh * 4 / 3 + 26px); min-width:0; }  /* 26px = 칸 안쪽 여백·테두리 */
@@ -101,31 +104,308 @@
   #print-help .x { position:absolute; top:8px; right:10px; font-size:18px; padding:2px 10px; }
   #print-help ol { padding-left:20px; line-height:1.6; }
   #print-help em { font-style:normal; font-weight:bold; font-size:1.1em; color:#f2c94c; }  /* 실제 인쇄 때 중요한 값 */
-  #patrol-nav { border:2px solid var(--btnon); border-radius:10px; padding:10px 16px; margin:0 0 12px; background:rgba(56,139,253,.08); }
-  #patrol-nav div { margin:2px 0; }
-  #nav-done { color:#3fb950; font-size:1em; }
-  #nav-now { font-size:1.5em; font-weight:bold; }
-  #nav-next { font-size:1.15em; color:#f2c94c; }
-  #patrol-reset.unlocked:disabled { opacity:1; border-color:#3fb950; color:#3fb950; font-weight:bold; }
-  .patrol-big { font-size:1.3em; font-weight:bold; margin:4px 0; }
   .mode-pick[aria-pressed=true] { border-color:var(--btnon); background:var(--btnon); color:white; font-weight:bold; }
-  #review-view { margin:14px 16px; }
-  #patrol-view { margin:14px 16px; }
-  #patrol-view h3 { margin:0 0 12px; }
+  /* 쓰러짐 로그 탭 — 관제 센터·자율주행과 같은 카드 규칙, 색은 판정에만 */
+  #review-view { padding:14px 16px 90px; --cc-gap:14px; --cc-radius:12px; --cc-alarm:#ff2d55; }
+  .rv-source { display:inline-flex; align-items:center; gap:6px; color:var(--dim); font-size:13px; }
+  .rv-source select { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:5px 8px; font:inherit; font-size:14px; }
+  .rv-stats { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+  .rv-stats:empty { display:none; }
+  .rv-stat { display:flex; align-items:baseline; gap:8px; background:var(--panel); border:1px solid var(--line); border-radius:10px;
+             padding:8px 14px; border-left:4px solid var(--line); }
+  .rv-stat span { color:var(--dim); font-size:13px; } .rv-stat b { font-size:20px; }
+  .rv-stat[data-tone="warn"] { border-left-color:#f0c24f; } .rv-stat[data-tone="warn"] b { color:#f0c24f; }
+  .rv-stat[data-tone="alarm"] { border-left-color:var(--cc-alarm); } .rv-stat[data-tone="alarm"] b { color:#ff8fa3; }
+  .rv-stat[data-tone="ok"] { border-left-color:var(--ok); } .rv-stat[data-tone="ok"] b { color:var(--ok); }
+  .rv-stat[data-tone="hold"] { border-left-color:#8ab4f8; } .rv-stat[data-tone="hold"] b { color:#8ab4f8; }
+  #events { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:12px; margin:0 0 12px; }
+  #events .rv-empty { grid-column:1 / -1; margin:0; color:var(--dim); background:var(--panel); border:1px dashed var(--line); border-radius:12px;
+                      padding:28px; text-align:center; }
+  .rv-card { display:flex; flex-direction:column; padding:0; overflow:hidden; text-align:left; background:var(--panel);
+             border:1px solid var(--line); border-radius:12px; cursor:pointer; touch-action:auto; transition:border-color .15s, transform .15s; }
+  .rv-card:hover { border-color:#5b6675; transform:translateY(-1px); }
+  .rv-card[data-tone="warn"] { border-top:3px solid #f0c24f; }
+  .rv-card[data-tone="alarm"] { border-top:3px solid var(--cc-alarm); }
+  .rv-card[data-tone="ok"] { border-top:3px solid var(--ok); }
+  .rv-card[data-tone="hold"] { border-top:3px solid #8ab4f8; }
+  .rv-thumb { position:relative; aspect-ratio:4 / 3; background:#000; }
+  .rv-thumb img { width:100%; height:100%; object-fit:cover; display:block; }
+  .rv-thumb .rv-badge { position:absolute; top:8px; left:8px; }
+  .rv-body { display:flex; flex-direction:column; gap:2px; padding:10px 12px 12px; }
+  .rv-clock { font-size:18px; font-weight:700; letter-spacing:.01em; }
+  .rv-meta { color:var(--dim); font-size:13px; }
+  .rv-note { color:#c4cbd4; font-size:13px; margin-top:4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .rv-badge { display:inline-block; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:700; color:#fff;
+              background:rgba(20, 23, 28, .85); border:1px solid rgba(255,255,255,.2); }
+  .rv-badge[data-tone="warn"] { background:#3d321a; color:#f0c24f; border-color:#6b5520; }
+  .rv-badge[data-tone="alarm"] { background:#4a1220; color:#ff8fa3; border-color:#8a2238; }
+  .rv-badge[data-tone="ok"] { background:#1f3d27; color:var(--ok); border-color:#2f6b3c; }
+  .rv-badge[data-tone="hold"] { background:#1d2c45; color:#8ab4f8; border-color:#2f4a75; }
+  .rv-more { display:block; margin:0 auto; padding:6px 18px; }
+  .rv-detail-head { display:flex; align-items:center; gap:14px; margin-bottom:12px; }
+  .rv-detail-head #back-events { padding:6px 14px; font-weight:600; }
+  .rv-detail-title { flex:1 1 auto; min-width:0; }
+  .rv-detail-title h3 { margin:2px 0 0; font-size:20px; }
+  .rv-detail-head .rv-badge { font-size:14px; padding:5px 14px; }
+  .rv-detail { display:grid; grid-template-columns:minmax(0, 1fr) minmax(260px, 320px); gap:var(--cc-gap); align-items:start; }
+  @media (max-width: 860px) { .rv-detail { grid-template-columns:minmax(0, 1fr); } }
+  .rv-side { display:flex; flex-direction:column; gap:12px; }
+  .rv-field { display:flex; flex-direction:column; gap:6px; }
+  .rv-field span { color:var(--dim); font-size:13px; }
+  .rv-field select, .rv-field textarea { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:8px;
+                                         padding:8px 10px; font:inherit; resize:vertical; }
+  .rv-field select:focus, .rv-field textarea:focus { outline:2px solid var(--btnon); outline-offset:-1px; }
+  .rv-save { min-height:42px; background:var(--btnon); border-color:var(--btnon); color:#fff; font-weight:700; }
+  .rv-time { color:var(--dim); font-size:12px; min-height:1em; }
+  .rv-danger { padding-top:12px; border-top:1px solid var(--line); }
+  .rv-danger button { width:100%; }
+  #review-info { color:var(--dim); margin:10px 0 0; } #review-info:empty { display:none; }
+  /* 자율주행 탭 — 관제 센터와 같은 규칙(카드·간격, 색은 상태에만) */
+  #patrol-view { padding:14px 16px 90px; --cc-gap:14px; --cc-radius:12px; --cc-alarm:#ff2d55; }
+  #patrol-reset.unlocked:disabled { opacity:1; border-color:var(--ok); color:var(--ok); font-weight:bold; }
+  .pv-head { display:flex; align-items:flex-end; justify-content:space-between; flex-wrap:wrap; gap:10px 16px; margin-bottom:12px; }
+  .pv-title { margin:2px 0 0; font-size:22px; color:var(--text); }
+  .pv-actions { display:flex; flex-wrap:wrap; gap:8px; }
+  .pv-actions button { min-height:32px; padding:4px 12px; font-size:14px; font-weight:600; }
+  .pv-actions .primary { background:var(--btnon); border-color:var(--btnon); color:#fff; min-width:96px; }
+  .pv-actions .primary:disabled { background:var(--btn); border-color:var(--line); color:var(--dim); }
+  .pv-actions .stop { min-width:64px; }
+  .pv-nav { display:grid; grid-template-columns:1fr 1.4fr 1.4fr; gap:12px; background:var(--panel); border:1px solid var(--line);
+            border-left:4px solid var(--btnon); border-radius:10px; padding:12px 16px; margin-bottom:10px; }
+  .pv-nav div > div { margin-top:3px; min-height:1.3em; }
+  #nav-done { color:var(--ok); } #nav-now { font-size:17px; font-weight:700; } #nav-next { color:#f0c24f; }
+  @media (max-width: 860px) { .pv-nav { grid-template-columns:1fr; } }
+  .pv-why { margin:0 0 var(--cc-gap); padding:9px 14px; border-radius:8px; background:var(--panel); border:1px solid var(--line);
+            border-left:4px solid var(--warn); font-size:14px; }
+  .pv-why[data-tone="ok"] { border-left-color:var(--ok); } .pv-why:empty { display:none; }
+  .pv-grid { display:grid; grid-template-columns:minmax(0, calc(60vh * 4 / 3 + 2px)) minmax(340px, 1fr); gap:var(--cc-gap);
+             align-items:start; margin-bottom:var(--cc-gap); }
+  @media (max-width: 860px) { .pv-grid { grid-template-columns:minmax(0, 1fr); } }
+  .pv-cam { aspect-ratio:4 / 3; max-height:60vh; display:flex; align-items:center; justify-content:center; }
+  .pv-cam img { width:100%; height:100%; object-fit:contain; display:block; }
+  .pv-cam-empty { margin:0; color:var(--dim); }
+  .pv-cam .cc-chip { font-size:14px; padding:5px 12px; }
+  #patrol-course { border:0; margin:0; padding:0; min-width:0; }
+  #patrol-course legend { padding:0; margin-bottom:6px; }
+  .pv-row { display:grid; grid-template-columns:92px 1fr; gap:10px; align-items:start; padding:10px 0; border-top:1px solid var(--line); }
+  .pv-row:first-of-type { border-top:0; }
+  .pv-label { color:var(--dim); font-size:13px; padding-top:7px; }
+  .pv-help { display:block; color:var(--dim); font-size:12px; margin-top:6px; }
+  .pv-seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; vertical-align:middle; }
+  .pv-seg .mode-pick { border:0; border-radius:0; background:transparent; color:var(--dim); padding:4px 10px; font-size:13px; font-weight:600; white-space:nowrap; }
+  .pv-seg .mode-pick + .mode-pick { border-left:1px solid var(--line); }
+  .pv-seg .mode-pick[aria-pressed=true] { background:var(--btnon); color:#fff; }
+  .pv-inline { margin-left:8px; color:var(--dim); font-size:13px; white-space:nowrap; }
+  .pv-inline input { width:64px; }
+  #patrol-route { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit; }
+  .pv-route { display:inline-block; margin-left:10px; vertical-align:middle; font-size:18px; letter-spacing:.02em; white-space:nowrap; }
+  .pv-sizes { margin:4px 0 0; padding-top:10px; border-top:1px solid var(--line); }
+  .pv-print { margin-top:8px; font-size:13px; }
   #patrol-print a { color:#9dc9ff; margin-right:8px; }
-  #patrol-error { color:var(--warn); }
-  #events { display:grid; gap:6px; margin:12px 0; }
-  #events button { display:flex; align-items:center; gap:12px; text-align:left; }
-  #events img { width:72px; height:48px; object-fit:contain; background:black; }
+  .pv-status-title { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
+  .pv-status { margin:6px 0 0; font-size:14px; line-height:1.6; }
+  #patrol-error { color:var(--warn); margin:6px 0 0; } #patrol-error:empty { display:none; }
+  .pv-arrival #patrol-log { margin:0; padding-left:20px; max-height:50vh; overflow-y:auto; font-size:14px; }
+  .pv-arrival #patrol-log li { padding:6px 0; border-top:1px solid var(--line); }
+  .pv-arrival #patrol-log li:first-child { border-top:0; }
   #photos { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr)); gap:12px; }
-  #photos figure { margin:0; }
-  #photos img { display:block; width:100%; }
-  #photos button { padding:0; width:100%; cursor:zoom-in; }
+  #photos figure { margin:0; background:var(--panel); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  #photos figcaption { display:flex; justify-content:space-between; gap:8px; padding:8px 12px; font-size:13px; color:var(--dim); }
+  #photos figcaption b { color:var(--text); font-weight:700; }
+  #photos img { display:block; width:100%; background:#000; }
+  #photos button { padding:0; width:100%; border:0; border-radius:0; background:#000; cursor:zoom-in; touch-action:auto; }
   #photos:has(.expanded) { grid-template-columns:1fr; }
   #photos .expanded button { cursor:zoom-out; }
-  #review-form label { display:block; margin:10px 0; }
-  #review-form textarea { display:block; width:min(100%,640px); }
   #drive-controls { border:0; padding:0; margin:0; min-width:0; }
+  [hidden] { display:none !important; }
+  /* 사진 크게 보기(관제 센터 쓰러짐 사진) */
+  #photo-zoom { position:fixed; inset:0; z-index:30; display:flex; align-items:center; justify-content:center; padding:24px;
+                background:rgba(0, 0, 0, .85); cursor:zoom-out; }
+  #photo-zoom img { max-width:100%; max-height:100%; object-fit:contain; border-radius:8px; }
+  #photo-zoom span { position:absolute; top:14px; right:18px; color:#fff; font-size:14px; background:#0008; padding:4px 10px; border-radius:999px; }  /* display:grid·flex 를 준 칸도 hidden 이면 숨김(빈 사진 칸 엑박 방지) */
+  /* 쓰러짐 경보 창 (모든 탭 위) */
+  #fall-popup { position:fixed; inset:0; z-index:20; display:flex; align-items:center; justify-content:center;
+                padding:16px; background:rgba(10, 4, 6, .72); }
+  #fall-popup .fp-card { width:min(460px, 100%); background:#2a0f13; border:3px solid #ff2d55; border-radius:12px;
+                         padding:20px; color:#fff; box-shadow:0 0 40px rgba(255, 45, 85, .45); animation:fp-pulse 1s ease-in-out infinite; }
+  @keyframes fp-pulse { 50% { box-shadow:0 0 12px rgba(255, 45, 85, .2); } }
+  #fall-popup .fp-level { margin:0; color:#ff8fa3; font-size:13px; font-weight:700; letter-spacing:.04em; }
+  #fall-popup h2 { margin:4px 0 6px; font-size:28px; color:#fff; }
+  #fall-popup p { margin:0 0 10px; color:#ffd6dd; }
+  #fall-popup img { width:100%; max-height:35vh; object-fit:contain; border-radius:8px; margin-bottom:12px; background:#000; }
+  #fall-popup .fp-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  #fall-popup .fp-actions button { min-height:46px; font-weight:700; }
+  #fall-popup-ack { grid-column:1 / -1; background:#ff2d55; color:#fff; border-color:#ff2d55; font-size:18px; }
+  /* 관제 센터 탭 — 어두운 테마 정돈: 색은 상태에만, 같은 카드 모양·간격 */
+  #control-view { padding:14px 16px 90px; --cc-gap:14px; --cc-radius:12px; --cc-alarm:#ff2d55; }
+  .cc-panel { background:var(--panel); border:1px solid var(--line); border-radius:var(--cc-radius); padding:16px; min-width:0; }
+  .cc-eyebrow { margin:0; color:var(--dim); font-size:12px; font-weight:600; letter-spacing:.03em; }
+  .cc-dim { color:var(--dim); font-size:13px; margin:6px 0 0; }
+  .cc-dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:#4b5361; flex:0 0 auto; }
+  .cc-dot.ok { background:var(--ok); }
+  .cc-dot.warn { background:var(--warn); }
+  .cc-dot.alarm { background:var(--cc-alarm); box-shadow:0 0 8px var(--cc-alarm); }
+  /* 1단: 요약 카드 */
+  .cc-kpis { display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:10px; margin-bottom:var(--cc-gap); }
+  @media (max-width: 1100px) { .cc-kpis { grid-template-columns:repeat(3, minmax(0, 1fr)); } }
+  .cc-kpi { position:relative; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px 12px 18px;
+            display:flex; flex-direction:column; min-width:0; overflow:hidden; }
+  .cc-kpi::before { content:""; position:absolute; left:0; top:0; bottom:0; width:4px; background:#3a414c; }
+  .cc-kpi span { color:var(--dim); font-size:12px; font-weight:600; }
+  .cc-kpi b { font-size:28px; line-height:1.15; margin:4px 0 2px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .cc-kpi small { color:var(--dim); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .cc-kpi[data-tone="ok"]::before { background:var(--ok); }
+  .cc-kpi[data-tone="warn"]::before { background:var(--warn); } .cc-kpi[data-tone="warn"] b { color:#f0c24f; }
+  .cc-kpi[data-tone="alarm"] { border-color:var(--cc-alarm); background:#2a1216; }
+  .cc-kpi[data-tone="alarm"]::before { background:var(--cc-alarm); } .cc-kpi[data-tone="alarm"] b { color:#ff8fa3; }
+  /* 2단: 카메라 | 상황판 (왼쪽 폭 = 4:3 영상, 높이 최대 60vh) */
+  .cc-grid { display:grid; grid-template-columns:minmax(0, calc(60vh * 4 / 3 + 2px)) minmax(340px, 1fr); gap:var(--cc-gap);
+             align-items:start; margin-bottom:var(--cc-gap); }
+  @media (max-width: 860px) { .cc-grid { grid-template-columns:minmax(0, 1fr); } }
+  .cc-cam-panel { position:relative; padding:0; overflow:hidden; background:#000; }
+  .cc-cam-panel .cam { border-radius:0; max-height:60vh; width:100%; }
+  .cc-chip { position:absolute; z-index:1; display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px;
+             background:rgba(14, 17, 22, .78); color:#e6e9ee; font-size:12px; font-weight:600; }
+  .cc-chip-tl { top:10px; left:10px; } .cc-chip-tr { top:10px; right:10px; } .cc-chip-bl { bottom:10px; left:10px; }
+  button.cc-chip { border:1px solid rgba(255,255,255,.18); cursor:pointer; touch-action:auto; font-family:inherit; }
+  button.cc-chip:hover { border-color:rgba(255,255,255,.5); }
+  .cc-chip.ok { color:#7ee2a0; } .cc-chip.alarm { background:rgba(255, 45, 85, .9); color:#fff; }
+  .cc-live { width:8px; height:8px; border-radius:50%; background:var(--cc-alarm); animation:cc-live 1.6s ease-in-out infinite; }
+  @keyframes cc-live { 50% { opacity:.3; } }
+  #cc-status-card.alarm { border-color:var(--cc-alarm); background:#24121a; }
+  .cc-headline { display:flex; align-items:center; gap:10px; margin:6px 0 0; font-size:26px; font-weight:700; }
+  #cc-status-card.alarm .cc-headline { color:#ff8fa3; } #cc-status-card.acked .cc-headline { color:#f0c24f; }
+  .cc-status-row { display:flex; align-items:flex-start; gap:14px; }
+  .cc-status-text { flex:1; min-width:0; }
+  .cc-robot { margin:0; flex:0 0 150px; text-align:center; }
+  .cc-robot-frame { position:relative; width:150px; aspect-ratio:4 / 3; border:2px solid var(--line); border-radius:10px; overflow:hidden; background:#14171c; }
+  .cc-robot-frame img, .cc-robot-frame svg { width:100%; height:100%; display:block; object-fit:contain; padding:6px; }
+  .cc-robot-body rect { fill:#c9d1db; stroke:#14171c; stroke-width:1.5; }
+  .cc-robot-dot { position:absolute; top:7px; right:7px; width:12px; height:12px; border-radius:50%;
+                  background:var(--led, #3a414c); border:2px solid #14171c; box-shadow:0 0 8px var(--led, transparent); }
+  .cc-robot figcaption { display:flex; flex-direction:column; margin-top:6px; font-size:12px; color:var(--dim); line-height:1.3; }
+  .cc-robot figcaption strong { color:var(--text); font-size:13px; white-space:nowrap; }
+  .cc-robot[data-mode="off"] .cc-robot-frame { filter:grayscale(1); opacity:.5; }
+  .cc-robot[data-mode="person"] .cc-robot-frame { border-color:var(--ok); }
+  .cc-robot[data-mode="obstacle"] .cc-robot-frame { border-color:#ff9f1a; }
+  .cc-robot[data-mode="fall"] .cc-robot-frame { border-color:var(--cc-alarm); animation:cc-alarm 1s steps(2) infinite; }
+  @keyframes cc-alarm { 50% { border-color:var(--line); } }
+  @keyframes cc-blink { 50% { background:#1e232b; box-shadow:none; } }
+  @media (max-width: 420px) { .cc-robot { flex-basis:110px; } .cc-robot-frame { width:110px; } }
+  .cc-ack { width:100%; min-height:50px; margin-top:14px; background:var(--cc-alarm); color:#fff; font-size:18px; font-weight:700; border:0; }
+  .cc-photos { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px; }
+  .cc-photos figure { margin:0; } .cc-photos img { width:100%; aspect-ratio:4 / 3; height:auto; object-fit:contain; border-radius:8px; background:#000; display:block; cursor:zoom-in; }
+  .cc-photos figcaption { font-size:12px; color:var(--dim); margin-top:2px; }
+  .cc-sys-title { margin-top:16px; padding-top:14px; border-top:1px solid var(--line); }
+  .cc-sys { list-style:none; margin:8px 0 0; padding:0; display:grid; grid-template-columns:1fr 1fr; gap:2px 18px; }
+  .cc-sys li { display:flex; align-items:center; gap:8px; padding:6px 0; min-width:0; font-size:13px; }
+  .cc-sys li span { color:var(--dim); white-space:nowrap; }
+  .cc-sys li b { margin-left:auto; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  @media (max-width: 1100px) { .cc-sys { grid-template-columns:1fr; } }
+  /* 3단: 오늘 타임라인 */
+  .cc-tl-head { display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin-bottom:8px; }
+  .cc-tl-head .cc-dim { margin:0; }
+  .cc-timeline { list-style:none; margin:0; padding:0; max-height:240px; overflow:auto; }
+  .cc-timeline li { display:grid; grid-template-columns:72px 64px 1fr auto; align-items:center; gap:12px; padding:9px 4px;
+                    border-top:1px solid var(--line); font-size:14px; }
+  .cc-timeline li:first-child { border-top:0; }
+  .cc-timeline time { color:var(--dim); font-variant-numeric:tabular-nums; }
+  .cc-tag { justify-self:start; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:700; background:#2b323d; color:#c9d1db; }
+  .cc-tag.alarm { background:rgba(255, 45, 85, .18); color:#ff8fa3; } .cc-tag.ok { background:rgba(63, 185, 80, .16); color:#7ee2a0; }
+  .cc-timeline .cc-verdict { font-size:12px; color:var(--dim); }
+  .cc-timeline .cc-verdict.warn { color:#f0c24f; }
+  .cc-timeline button { padding:4px 10px; font-size:12px; touch-action:auto; }
+  .cc-timeline .cc-empty { display:block; color:var(--dim); border:0; padding:6px 4px; }
+  /* 13인치 한 화면: 탭 높이를 화면에 고정하고 카메라가 남는 높이에 맞춰 줄어듦. 긴 목록은 칸 안에서 스크롤 */
+  @media (min-width: 1000px) and (min-height: 560px) {
+    #control-view:not([hidden]), #patrol-view:not([hidden]) { height:calc(100vh - var(--view-top, 92px)); display:flex;
+      flex-direction:column; overflow:hidden; padding-bottom:12px; box-sizing:border-box; }
+    .cc-kpis { flex:0 0 auto; margin-bottom:12px; }
+    .cc-kpi { padding:8px 12px 8px 16px; } .cc-kpi b { font-size:22px; margin:2px 0 0; }
+    .cc-grid { flex:1 1 auto; min-height:0; margin-bottom:0; grid-template-columns:auto minmax(340px, 1fr);
+      grid-template-rows:100%; align-items:stretch; }
+    /* 녹화·발표용: 카메라는 화면 폭의 44%까지만(남는 자리는 오른쪽 칸이 씀) */
+    .cc-cam-panel { height:auto; align-self:start; aspect-ratio:4 / 3; width:min(44vw, calc((100vh - var(--view-top, 92px) - 140px) * 4 / 3)); max-width:none; }
+    .cc-cam-panel .cam { height:100%; max-height:none; }
+    .cc-right { display:flex; flex-direction:column; gap:12px; min-height:0; min-width:0; }
+    #cc-status-card { flex:0 0 auto; padding:12px 14px; }
+    .cc-headline { font-size:22px; }
+    .cc-robot { flex-basis:118px; } .cc-robot-frame { width:118px; }
+    .cc-sys-title { margin-top:10px; padding-top:10px; }
+    .cc-sys li { padding:3px 0; }
+    .cc-timeline-panel { flex:1 1 auto; min-height:90px; display:flex; flex-direction:column; padding:12px 14px; }
+    .cc-timeline { flex:1 1 auto; min-height:0; max-height:none; }
+    .pv-head, .pv-nav, .pv-why { flex:0 0 auto; }
+    .pv-head { margin-bottom:8px; } .pv-title { font-size:20px; }
+    .pv-nav { padding:8px 14px; margin-bottom:8px; } #nav-now { font-size:15px; }
+    .pv-why { margin-bottom:10px; padding:7px 12px; font-size:13px; }
+    .pv-grid { flex:1 1 auto; min-height:0; margin-bottom:0; grid-template-columns:auto minmax(300px, 1fr) minmax(240px, .8fr);
+      grid-template-rows:100%; align-items:stretch; }
+    .pv-cam { height:auto; max-height:none; width:min(40vw, calc((100vh - var(--view-top, 92px) - 220px) * 4 / 3)); }
+    .pv-side, .pv-arrival { overflow:auto; min-height:0; padding:12px 14px; }
+    .pv-row { padding:5px 0; } .pv-label { padding-top:3px; } .pv-route { font-size:16px; }
+    #patrol-calibrate { padding:4px 10px; font-size:13px; } .pv-help { margin-top:3px; }
+    .pv-arrival #patrol-log { max-height:none; }
+  }
+  /* 쓰러짐 경보 배너: 확인 전까지 화면 아래에 고정 */
+  #fall-alarm { position:fixed; left:0; right:0; bottom:0; z-index:10; display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px;
+                padding:12px 16px; background:#7a1016; color:#fff; border-top:2px solid var(--bad); box-shadow:0 -6px 20px #0008; }
+  #fall-alarm[hidden] { display:none; }
+  #fall-alarm.active { animation:alarm-flash 1s steps(2) infinite; }
+  @keyframes alarm-flash { 50% { background:#b3121b; } }
+  #fall-alarm.acked { background:#1f3d27; border-color:var(--ok); }
+  #fall-alarm strong { font-size:20px; }
+  #fall-alarm .info { flex:1; min-width:220px; }
+  #fall-alarm small { display:block; color:#f0c8cc; font-size:13px; }
+  #fall-alarm.acked small { color:#b6dcbf; }
+  #fall-alarm button { min-height:44px; padding:4px 16px; font-weight:700; }
+  #fall-alarm-ack { background:#fff; color:#7a1016; }
+
+  /* 조종 탭 — 관제 센터·자율주행과 같은 카드 규칙(둥근 12px 칸, 흐린 소제목, 색은 상태에만) */
+  #drive-view { --cc-alarm:#ff2d55; }
+  #drive-view > .top-row > section, #drive-view > section { border-radius:12px; padding:14px 16px; }
+  #drive-view h2 { font-size:13px; letter-spacing:.03em; }
+  #drive-view .cam { border-radius:10px; }
+  #drive-view .cam-head h2 { font-size:15px; color:var(--text); font-weight:700; letter-spacing:0; }
+  #monitor-status, #fall-status { margin:10px 0 0; padding:7px 12px; border-radius:8px; background:var(--bg); border:1px solid var(--line);
+                                  border-left:4px solid var(--warn); font-size:14px; }
+  #fall-status { border-left-color:var(--cc-alarm); }
+  #robot-status dl { grid-template-columns:96px 1fr; gap:0; }
+  #robot-status dt, #robot-status dd { padding:6px 0; border-top:1px solid var(--line); }
+  #robot-status dt:first-of-type, #robot-status dd:first-of-type { border-top:0; }
+  #robot-status dd { font-weight:600; }
+  #robot-status dd[data-tone="ok"] { color:var(--ok); }
+  #robot-status dd[data-tone="warn"] { color:#f0c24f; }
+  #robot-status dd[data-tone="bad"] { color:#ff8fa3; }
+  #robot-status .sub-head { padding-top:12px; border-top:1px solid var(--line); }
+  #sonar-ranges button[aria-pressed=true], #scan-ranges button[aria-pressed=true] { background:var(--btnon); border-color:var(--btnon); color:#fff; }
+  #drive-view input[type=range] { accent-color:var(--btnon); }
+  .dv-chips { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 10px; }
+  .dv-chips p { margin:0; padding:4px 10px; border-radius:999px; background:var(--bg); border:1px solid var(--line); font-size:13px; color:#c4cbd4; }
+  .start-row button { font-weight:700; }
+  #reset { background:#1d2c45; border-color:#2f4a75; color:#cfe1ff; }
+  #reset small, #stand small { font-weight:400; }
+  .pad { gap:8px; }
+  .pad button { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; min-height:58px;
+                background:#262c36; border-color:#353d4a; font-weight:600; }
+  .pad button:not(:disabled):hover { border-color:#5b6675; }
+  .pad button.held { background:var(--btnon); border-color:var(--btnon); color:#fff; }
+  .pad button small { display:inline-block; min-width:22px; padding:0 6px; border-radius:5px; font-size:11px; line-height:18px;
+                      background:var(--bg); border:1px solid var(--line); color:var(--dim); font-weight:700; }
+  .pad .stop { background:#3a2b10; border-color:#6b5520; color:#f0c24f; }
+  .pad .stop small { color:#f0c24f; border-color:#6b5520; }
+  #motion-controls .row { margin:8px 0; }
+  #motion-controls .hint { padding-top:10px; border-top:1px solid var(--line); }
+  /* 13인치 한 화면: 카메라는 남는 폭에 맞춰 줄고, 상태 칸은 칸 안에서 스크롤 */
+  @media (min-width: 1000px) and (min-height: 560px) {
+    #drive-view .top-row { height:calc(100vh - var(--view-top, 92px) - 28px); align-items:stretch; }
+    #drive-view .top-row > section:first-child { flex:0 1 auto; width:min(calc((100vh - var(--view-top, 92px) - 120px) * 4 / 3 + 34px), calc(100vw - 32px - 28px - 300px - 380px), 44vw);
+                                                align-self:start; }
+    #drive-view .top-row > section:first-child .cam { max-height:none; }
+    #drive-view .top-row > #robot-status { overflow-y:auto; min-height:0; }
+    #drive-view .top-row > #motion-controls { overflow-y:auto; min-height:0; }
+    #drive-view #sonar { height:210px; }
+  }
 </style>
 </head>
 <body>
@@ -137,16 +417,37 @@
   <label class="kbd-toggle" id="keyboard-toggle" title="켜면 W/A/S/D·Q/E/Z/C·방향키로 조종 (누르고 있는 동안만)"><input id="keyboard-enabled" type="checkbox" autocomplete="off">⌨ <span id="keyboard-state">방향 단축키 꺼짐</span></label>
   <button class="estop" id="estop" disabled>비상 정지 (Esc)</button>
 </header>
+<!-- 쓰러짐 경보 창: 어느 탭에서든 가운데에 띄움. 잠시 닫으면 아래 배너만 남음 -->
+<div id="fall-popup" role="alertdialog" aria-labelledby="fall-popup-title" hidden>
+  <div class="fp-card">
+    <p class="fp-level">경보 L3 · 긴급</p>
+    <h2 id="fall-popup-title">쓰러짐 감지</h2>
+    <p id="fall-popup-detail"></p>
+    <img id="fall-popup-photo" alt="감지 사진" hidden>
+    <div class="fp-actions">
+      <button id="fall-popup-ack" type="button">확인 (출동)</button>
+      <button id="fall-popup-center" type="button">관제 센터 보기</button>
+      <button id="fall-popup-close" type="button">잠시 닫기</button>
+    </div>
+  </div>
+</div>
+<div id="fall-alarm" role="alert" hidden>
+  <div class="info"><strong id="fall-alarm-title">쓰러짐 감지</strong><small id="fall-alarm-detail"></small><small id="fall-alarm-links"></small></div>
+  <button id="fall-alarm-ack" type="button">확인 (출동)</button>
+  <button id="fall-alarm-log" type="button">쓰러짐 로그 열기</button>
+  <button id="fall-alarm-close" type="button" hidden>닫기</button>
+</div>
 <nav id="views" aria-label="화면 선택">
   <button id="drive-tab" aria-pressed="true">조종</button>
   <button id="patrol-tab" aria-pressed="false">자율주행</button>
   <button id="team-tab" aria-pressed="false">협동 시나리오</button>
   <button id="review-tab" aria-pressed="false">쓰러짐 로그</button>
+  <button id="control-tab" aria-pressed="false">관제 센터</button>
 </nav>
 <main id="drive-view">
   <div class="top-row">  <!-- 왼쪽부터 카메라(영상 크기만큼) | 로봇 상태·초음파 | 조종. LiDAR는 아래 줄 -->
     <section>
-      <div class="cam-head"><h2>카메라 (비전 모듈)</h2><button id="camera-reconnect" type="button" hidden>다시 연결</button></div>
+      <div class="cam-head"><h2>현장 카메라 · <span id="cam-robot">로봇 ?</span></h2><span id="cam-meta" class="cam-meta"></span><button id="camera-reconnect" type="button" hidden>다시 연결</button></div>
       <div class="cam" id="cam">카메라 설정 확인 중</div>
       <p id="monitor-status" hidden></p>
       <p id="fall-status" hidden></p>
@@ -199,8 +500,7 @@
           <div class="dlg-actions"><button value="cancel" autofocus>취소</button><button value="reset" class="primary">잠금 해제</button></div>
         </form>
       </dialog>
-      <p id="drive-input">입력: 없음</p>
-      <p id="drive-state">로봇 상태: 확인 중</p>
+      <div class="dv-chips"><p id="drive-input">입력: 없음</p><p id="drive-state">로봇 상태: 확인 중</p></div>
       <div class="pad">
         <button data-dir="fwd-left">↖ 전진 좌회전<br><small>Q</small></button>
         <button data-dir="fwd">▲ 전진<br><small>W</small></button>
@@ -236,48 +536,82 @@
     </section>
 </main>
 <section id="patrol-view" hidden>
-  <h2>자율순찰 실험</h2>
-  <div id="patrol-nav" hidden>
-    <div id="nav-done"></div>
-    <div id="nav-now"></div>
-    <div id="nav-next"></div>
+  <!-- 맨 위: 제목 | 실행 버튼 -->
+  <div class="pv-head">
+    <div><p class="cc-eyebrow">자율주행</p><h2 class="pv-title">자율 순찰</h2></div>
+    <div class="pv-actions">
+      <button id="patrol-reset">잠금 해제</button>
+      <button id="patrol-restart" disabled title="처음부터 다시 시작 (기록도 비움)" aria-label="처음부터 다시 시작">↻</button>
+      <button id="patrol-start" class="primary" disabled>순찰 시작</button>
+      <button id="patrol-stop" class="stop">정지</button>
+    </div>
   </div>
-  <div class="top-row">
-    <section>
-      <h3>카메라 인식 화면</h3>
-      <img id="patrol-frame" style="width:100%;max-width:640px" alt="최신 태그·선 인식 영상" hidden>
-      <p id="patrol-video">영상 대기 중</p>
-      <p id="patrol-visible" class="patrol-big"></p>
-      <p id="patrol-sonar" class="patrol-big"></p>
-    </section>
-    <section>
+  <!-- 안내: 방금 / 지금 / 다음, 시작 가능 여부 -->
+  <div id="patrol-nav" class="pv-nav" hidden>
+    <div><p class="cc-eyebrow">방금</p><div id="nav-done"></div></div>
+    <div><p class="cc-eyebrow">지금</p><div id="nav-now"></div></div>
+    <div><p class="cc-eyebrow">다음</p><div id="nav-next"></div></div>
+  </div>
+  <p id="patrol-why" class="pv-why" role="status"></p>
+  <!-- 가운데: 인식 카메라 | 코스 설정 -->
+  <div class="pv-grid">
+    <div class="cc-panel cc-cam-panel pv-cam">
+      <img id="patrol-frame" alt="최신 태그·선 인식 영상" hidden>
+      <p id="patrol-video" class="pv-cam-empty">영상 대기 중</p>
+      <span class="cc-chip cc-chip-tl" id="patrol-visible">태그: -</span>
+      <span class="cc-chip cc-chip-tr" id="patrol-sonar">초음파: -</span>
+    </div>
+    <div class="cc-panel pv-side">
       <fieldset id="patrol-course">
-        <legend>코스 설정</legend>
-        <p>주행 방식 <button type="button" class="mode-pick" data-mode="line" aria-pressed="false">선 기반</button>
-          <button type="button" class="mode-pick" data-mode="tag" aria-pressed="true">선 없음</button>
-          <select id="patrol-mode" hidden><option value="line">선 기반</option><option value="tag" selected>선 없음</option></select><br>
-          <small id="patrol-mode-help"></small></p>
-        <p><label>방문 순서 <input id="patrol-route" value="1,0" size="16"></label>
-          <b id="patrol-route-view" style="font-size:1.4em;margin-left:8px"></b></p>
-        <p id="patrol-turn-row" hidden>다음 태그를 찾을 때 도는 방향
-          <button type="button" class="mode-pick turn-pick" data-turn="left" aria-pressed="true">왼쪽</button>
-          <button type="button" class="mode-pick turn-pick" data-turn="right" aria-pressed="false">오른쪽</button>
-          <select id="patrol-turn" hidden><option value="left">왼쪽</option><option value="right">오른쪽</option></select></p>
-        <p id="patrol-calibrate-row" hidden><button id="patrol-calibrate">지금 보이는 태그 크기를 '여기서 멈춤'으로 기억</button><br>
-          <small>선 없음 방식은 태그가 이만큼 크게 보이면 도착했다고 판단합니다. 로봇을 멈추고 싶은 자리에 직접 두고, 화면에 태그 하나만 보이게 한 뒤 누르세요. 방문 순서의 태그마다 한 번씩 필요합니다.</small></p>
-        <p id="patrol-sizes"></p>
-        <div><span id="patrol-print"></span> <button type="button" id="print-help-open">인쇄 방법</button></div>
+        <legend class="cc-eyebrow">코스 설정</legend>
+        <div class="pv-row">
+          <span class="pv-label">주행 방식</span>
+          <div>
+            <span class="pv-seg"><button type="button" class="mode-pick" data-mode="line" aria-pressed="false">선 기반</button><button type="button" class="mode-pick" data-mode="tag" aria-pressed="true">선 없음</button></span>
+            <select id="patrol-mode" hidden><option value="line">선 기반</option><option value="tag" selected>선 없음</option></select>
+            <small id="patrol-mode-help" class="pv-help" hidden></small>
+          </div>
+        </div>
+        <div class="pv-row" id="patrol-arrival-row" hidden>
+          <span class="pv-label">도착 판단</span>
+          <div>
+            <span class="pv-seg"><button type="button" class="mode-pick arrival-pick" data-arrival="official" aria-pressed="true" title="태그가 미리 기억한 크기만큼 크게 보이면 도착">정식</button><button type="button" class="mode-pick arrival-pick" data-arrival="test" aria-pressed="false" title="앞 초음파 거리가 정한 값 이하가 되면 도착">임시 시험</button></span>
+            <label id="patrol-arrive-label" class="pv-inline" hidden>멈출 거리 <input id="patrol-arrive-cm" type="number" min="30" max="150" step="5" value="40"> cm</label>
+            <small id="patrol-arrival-help" class="pv-help" hidden></small>
+          </div>
+        </div>
+        <div class="pv-row">
+          <span class="pv-label">방문 순서</span>
+          <div>
+            <input id="patrol-route" value="1,0" size="12" aria-label="방문 순서">
+            <b id="patrol-route-view" class="pv-route"></b>
+          </div>
+        </div>
+        <div class="pv-row" id="patrol-turn-row" hidden>
+          <span class="pv-label">찾을 때 회전</span>
+          <div>
+            <span class="pv-seg"><button type="button" class="mode-pick turn-pick" data-turn="left" aria-pressed="true">왼쪽</button><button type="button" class="mode-pick turn-pick" data-turn="right" aria-pressed="false">오른쪽</button></span>
+            <select id="patrol-turn" hidden><option value="left">왼쪽</option><option value="right">오른쪽</option></select>
+          </div>
+        </div>
+        <div class="pv-row" id="patrol-calibrate-row" hidden>
+          <span class="pv-label">멈춤 크기</span>
+          <div>
+            <button id="patrol-calibrate" title="로봇을 멈출 자리에 두고 화면에 태그 하나만 보이게 한 뒤 누르세요. 방문 순서의 태그마다 한 번씩 필요합니다.">보이는 태그 크기 기억</button>
+          </div>
+        </div>
+        <p id="patrol-sizes" class="pv-help pv-sizes"></p>
+        <div class="pv-print"><span id="patrol-print"></span> <button type="button" id="print-help-open">인쇄 방법</button></div>
       </fieldset>
-      <p><button id="patrol-reset">잠금 해제</button> <button id="patrol-restart" disabled title="처음부터 다시 시작 (기록도 비움)" aria-label="처음부터 다시 시작">↻</button> <button id="patrol-start" class="primary" disabled>순찰 시작</button> <button id="patrol-stop" class="stop">정지</button></p>
-      <p id="patrol-why" role="status"></p>
-      <p id="patrol-status" role="status"></p>
+      <p class="cc-eyebrow pv-status-title">진행 상태</p>
+      <p id="patrol-status" class="pv-status" role="status"></p>
       <p id="patrol-error" role="alert"></p>
-    </section>
-    <section id="patrol-arrival" hidden>
-      <h3>도착 확인 (임시 시험)</h3>
-      <p id="patrol-arrival-text" role="status"></p>
-      <ol id="patrol-log" reversed style="padding-left:20px;max-height:70vh;overflow-y:auto"></ol>
-    </section>
+    </div>
+    <!-- 세 번째 칸: 순찰 기록 -->
+  <div class="cc-panel pv-arrival" id="patrol-arrival" hidden>
+    <div class="cc-tl-head"><p class="cc-eyebrow">순찰 기록 (최근 50건 · 노트북에 저장)</p><span id="patrol-arrival-text" class="cc-dim" role="status"></span></div>
+    <ol id="patrol-log" reversed></ol>
+  </div>
   </div>
 </section>
 <dialog id="print-help" aria-labelledby="print-help-title">
@@ -312,27 +646,115 @@
   </div>
 </section>
 <section id="review-view" hidden>
-  <h2>쓰러짐 로그</h2>
+  <div class="pv-head">
+    <div><p class="cc-eyebrow">기록 · 검토</p><h2 class="pv-title">쓰러짐 로그</h2></div>
+    <div class="pv-actions" id="rv-tools">
+      <label class="rv-source">출처 <select id="archive"><option value="live">실제 카메라</option><option value="samples">시연 사진</option></select></label>
+      <button id="replay" hidden>시연 사진으로 감지 실행</button>
+      <button id="refresh-events">새로고침</button>
+      <button id="delete-all-events" type="button" class="danger">전체 삭제</button>
+    </div>
+  </div>
   <div id="review-list">
-    <label>영상 출처 <select id="archive"><option value="live">실제 카메라</option><option value="samples">시연 사진</option></select></label>
-    <button id="replay" hidden>테스트 사진 두 장으로 감지 실행</button>
-    <button id="refresh-events">목록 새로고침</button>
+    <div class="rv-stats" id="rv-stats" aria-label="판정 요약"></div>
     <div id="events"></div>
-    <button id="older" hidden>이전 사건 더 보기</button>
+    <button id="older" class="rv-more" hidden>이전 사건 더 보기</button>
   </div>
   <form id="review-form" hidden>
-    <button type="button" id="back-events">목록으로</button>
-    <h3 id="event-title"></h3>
-    <div id="photos"></div>
-    <label>사람의 판정 <select id="verdict" required><option value="">미검토</option><option>쓰러짐 확인</option><option>오탐</option><option>판단 보류</option></select></label>
-    <label>검토 메모 <textarea id="review-note" rows="3" maxlength="1000"></textarea></label>
-    <button id="save-review">판정 저장</button>
-    <span id="review-time"></span>
+    <div class="rv-detail-head">
+      <button type="button" id="back-events">← 목록</button>
+      <div class="rv-detail-title"><p class="cc-eyebrow" id="event-sub"></p><h3 id="event-title"></h3></div>
+      <span class="rv-badge" id="event-badge"></span>
+    </div>
+    <div class="rv-detail">
+      <div id="photos"></div>
+      <aside class="cc-panel rv-side">
+        <p class="cc-eyebrow">사람의 판정</p>
+        <label class="rv-field"><span>판정</span><select id="verdict" required><option value="">미검토</option><option>쓰러짐 확인</option><option>오탐</option><option>판단 보류</option></select></label>
+        <label class="rv-field"><span>검토 메모</span><textarea id="review-note" rows="5" maxlength="1000" placeholder="현장 확인 내용, 오탐 이유 등"></textarea></label>
+        <button id="save-review" class="rv-save">판정 저장</button>
+        <span id="review-time" class="rv-time"></span>
+        <div class="rv-danger"><button id="delete-event" type="button" class="danger">이 기록 삭제</button></div>
+      </aside>
+    </div>
   </form>
   <p id="review-info" role="status"></p>
 </section>
+<section id="control-view" hidden>
+  <!-- 1단: 요약 카드 -->
+  <div class="cc-kpis" aria-label="관제 요약">
+    <div class="cc-kpi" id="kpi-level" data-tone="ok"><span>경보 단계</span><b id="kpi-level-v">정상</b><small id="kpi-level-s">감시 중</small></div>
+    <div class="cc-kpi" id="kpi-people" data-tone=""><span>지금 사람</span><b id="kpi-people-now">-</b><small>현재 화면</small></div>
+    <div class="cc-kpi" data-tone=""><span>오늘 사람 검출</span><b id="kpi-people-today">-</b><small>새로 나타난 횟수</small></div>
+    <div class="cc-kpi" id="kpi-falls" data-tone=""><span>오늘 쓰러짐</span><b id="kpi-falls-v">-</b><small>감지 건수</small></div>
+    <div class="cc-kpi" id="kpi-unreviewed" data-tone=""><span>미검토</span><b id="kpi-unreviewed-v">-</b><small>오늘 판정 대기</small></div>
+    <div class="cc-kpi" id="kpi-robot" data-tone=""><span>로봇</span><b id="kpi-robot-v">-</b><small id="kpi-robot-s">-</small></div>
+  </div>
+  <!-- 2단: 카메라 | 상황판 -->
+  <div class="cc-grid">
+    <div class="cc-panel cc-cam-panel">
+      <div class="cam" id="cc-cam">카메라 연결 중</div>
+      <span class="cc-chip cc-chip-tl"><i class="cc-live"></i><span id="cc-robot">로봇 ?</span> · <span id="cc-fps">-</span></span>
+      <button type="button" class="cc-chip cc-chip-tr" id="cc-blur" title="눌러서 얼굴 블러 켜기/끄기">블러 -</button>
+      <span class="cc-chip cc-chip-bl" id="cc-detect">감지 확인 중</span>
+    </div>
+    <div class="cc-right">
+    <div class="cc-panel" id="cc-status-card">
+      <div class="cc-status-row">
+        <div class="cc-status-text">
+          <p class="cc-eyebrow">상황판</p>
+          <p class="cc-headline"><i class="cc-dot" id="cc-head-dot"></i><span id="cc-headline">정상 감시 중</span></p>
+          <p id="cc-detail" class="cc-dim"></p>
+        </div>
+        <figure class="cc-robot" id="cc-robot-fig" data-mode="off">
+          <!-- 실제 로봇 사진(%LOCALAPPDATA%\MechDog\robot.png 등, 저장소 밖). 없으면 단순 그림. 오른쪽 위 점 = 초음파 LED 색 -->
+          <div class="cc-robot-frame">
+            <img id="cc-robot-photo" src="/robot-photo" alt="로봇 사진" hidden>
+            <svg id="cc-robot-svg" viewBox="0 0 160 120" role="img" aria-label="로봇 그림">
+              <g class="cc-robot-body">
+                <rect x="34" y="44" width="80" height="26" rx="6"/>
+                <rect x="108" y="34" width="30" height="22" rx="5"/>
+                <rect x="40" y="68" width="9" height="30" rx="3"/>
+                <rect x="56" y="68" width="9" height="30" rx="3"/>
+                <rect x="88" y="68" width="9" height="30" rx="3"/>
+                <rect x="104" y="68" width="9" height="30" rx="3"/>
+              </g>
+            </svg>
+            <span class="cc-robot-dot" title="초음파 LED 색"></span>
+          </div>
+          <figcaption><strong id="cc-robot-name">MechDog · 로봇 ?</strong><span id="cc-robot-state">연결 확인 중</span></figcaption>
+        </figure>
+      </div>
+      <button id="cc-ack" type="button" class="cc-ack" hidden>확인 (출동)</button>
+      <div id="cc-photos" class="cc-photos" hidden>
+        <figure><img id="cc-p0" alt="첫 의심 사진"><figcaption>첫 의심</figcaption></figure>
+        <figure><img id="cc-p1" alt="감지 확인 사진"><figcaption>경보 후 (LED 빨강)</figcaption></figure>
+      </div>
+      <p class="cc-eyebrow cc-sys-title">시스템 상태</p>
+      <ul class="cc-sys" id="cc-sys">
+        <li id="sys-link"><i class="cc-dot"></i><span>본체 연결</span><b>-</b></li>
+        <li id="sys-batt"><i class="cc-dot"></i><span>배터리</span><b>-</b></li>
+        <li id="sys-hold"><i class="cc-dot"></i><span>이동 차단</span><b>-</b></li>
+        <li id="sys-led"><i class="cc-dot"></i><span>초음파 LED</span><b>-</b></li>
+        <li id="sys-mobile"><i class="cc-dot"></i><span>모바일 경보 화면</span><b>-</b></li>
+        <li id="sys-ntfy"><i class="cc-dot"></i><span>ntfy 알림</span><b>-</b></li>
+      </ul>
+    </div>
+  <!-- 3단: 오늘 타임라인 -->
+      <div class="cc-panel cc-timeline-panel">
+    <div class="cc-tl-head"><p class="cc-eyebrow">오늘 타임라인</p><span id="cc-events-info" class="cc-dim"></span></div>
+    <ol class="cc-timeline" id="cc-timeline"></ol>
+  </div>
+    </div>
+  </div>
+</section>
 <script>
 const $ = id => document.getElementById(id);
+const WARN_KO = { clipped:"값 제한으로 잘림", busy:"동작 중 명령 거절", latched:"잠긴 상태 명령", move_stale:"이동 명령 만료",
+  reset_denied:"잠금 해제 거절", garbage:"알 수 없는 메시지", proto:"형식 오류", batt_low:"배터리 부족", batt_unknown:"배터리 모름",
+  imu_unknown:"기울기 모름", pm_on:"Wi-Fi 절전 켜짐", lidar_uart:"라이다 연결 문제", lidar_backlog:"라이다 밀림", action_failed:"동작 실패" };
+const FAULT_KO = { robot_restarted:"로봇 재시작됨", telemetry_stale:"상태 수신 끊김", ack_stalled:"응답 지연", send_failed:"전송 실패" };
+function statusCell(id, text, tone, code) { const el = $(id); el.textContent = text; el.dataset.tone = tone || ""; el.title = code || ""; }
 const REASON = { none:"없음", boot:"부팅 직후", estop:"비상 정지", link_lost:"통신 끊김", low_battery:"배터리 부족", bad_cmd:"잘못된 명령" };
 let holding = null, timer = null, controlsEnabled = false, canMove = false;
 let motionEpoch;
@@ -682,7 +1104,7 @@ function sendLed(hex) {
 document.querySelectorAll("[data-led]").forEach(b => b.onclick = () => sendLed(b.dataset.led));
 $("led-color").onchange = () => sendLed($("led-color").value);  // 색 고르기 창을 닫을 때 한 번만 보냄
 const LED_NAMES = { "#ff0000": "빨강", "#00ff00": "초록", "#0000ff": "파랑", "#ffffff": "흰색", "#000000": "꺼짐" };
-// 제목 줄 오른쪽 알약: 마지막으로 보낸 색(s.led). 감지 경고 중이면 빨강 고정이라 견본을 흐리게
+// 제목 줄 오른쪽 알약: 마지막으로 보낸 색(s.led). 감지 중이면 감지 색(사람 초록·장애물 빨강) 고정이라 견본을 흐리게
 function showLed(s, ok) {
   const pillEl = $("led-current"), warn = !!(s.monitor && (s.monitor.person_stop || s.monitor.obstacle_stop));
   const rgb = Array.isArray(s.led) ? s.led : null;
@@ -693,7 +1115,9 @@ function showLed(s, ok) {
     b.classList.toggle("sel", !!hex && (b.dataset.led ? b.dataset.led === hex : !(hex in LED_NAMES)));
   });
   let text, c;
-  if (warn) { text = "경고 · 빨강 고정"; c = "#f85149"; }
+  if (s.alert?.alarm && !s.alert.alarm.acked) { text = "쓰러짐 · 빨강 고정"; c = "#f85149"; }
+  else if (warn && s.monitor.obstacle_stop) { text = "장애물 · 주황 고정"; c = "#ff6400"; }
+  else if (warn) { text = "사람 감지 · 초록 고정"; c = "#3fb950"; }
   else if (!hex) { text = ok ? "아직 안 보냄" : "확인 불가"; c = null; }
   else if (hex === "#000000") { text = "현재 꺼짐"; c = null; }
   else { text = "현재 " + (LED_NAMES[hex] || hex); c = hex; }
@@ -706,21 +1130,83 @@ function showLed(s, ok) {
   pillEl.style.background = c ? `color-mix(in srgb, ${col} 22%, #1e232b)` : "#2b323d";
 }
 
+// 쓰러짐 경보: 노트북은 소리 없이 화면(경보 창·배너 깜빡임)만. 경보음은 모바일 화면과 로봇 부저가 맡음
+let alarmSeq = null, alarmClosed = null;
+const alarmClock = t => { const d = new Date(t * 1000), p = n => String(n).padStart(2, "0");
+                          return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
+const ALARM_BY = { phone: "모바일", ntfy: "ntfy 알림", laptop: "노트북", auto: "자동(사람 일어남)" };
+let popupClosed = null, popupPhoto = null;
+function showPopup(alert, a, active) {
+  const pop = $("fall-popup");
+  if (!active || popupClosed === a.seq) { pop.hidden = true; return; }
+  pop.hidden = false;
+  $("fall-popup-title").textContent = `쓰러짐 감지 · 로봇 ${a.robot}`;
+  $("fall-popup-detail").textContent = `감지 ${alarmClock(a.detected)}` +
+    (alert.hold > 0 ? ` · 로봇 정지, 이동 차단 ${Math.ceil(alert.hold)}초` : "") + " · 확인 대기 중";
+  if (a.event && popupPhoto !== a.event) {
+    popupPhoto = a.event;
+    $("fall-popup-photo").src = `/api/falls/${a.event}/photos/1`;
+  }
+}
+$("fall-popup-photo").onload = () => { $("fall-popup-photo").hidden = false; };
+$("fall-popup-photo").onerror = () => { $("fall-popup-photo").hidden = true; };
+$("fall-popup-ack").onclick = () => {
+  if (alarmSeq === null) return;
+  post("/api/alert/ack", { seq: alarmSeq }).catch(e => say("경보 확인 실패: " + e.message));
+};
+$("fall-popup-center").onclick = () => { popupClosed = alarmSeq; $("fall-popup").hidden = true; $("control-tab").click(); };
+$("fall-popup-close").onclick = () => { popupClosed = alarmSeq; $("fall-popup").hidden = true; };
+function showAlarm(alert) {
+  const a = alert && alert.alarm, box = $("fall-alarm");
+  const active = !!(a && !a.acked);
+  if (a) alarmSeq = a.seq;
+  if (a) showPopup(alert, a, active); else $("fall-popup").hidden = true;
+  // 관제 센터 탭에서는 상황판이 같은 내용을 보여 주므로 배너를 숨김
+  if (!a || (!active && alarmClosed === a.seq) || !$("control-view").hidden) { box.hidden = true; return; }
+  alarmSeq = a.seq;
+  box.hidden = false;
+  box.classList.toggle("active", active);
+  box.classList.toggle("acked", !active);
+  $("fall-alarm-ack").hidden = !active;
+  $("fall-alarm-close").hidden = active;
+  $("fall-alarm-title").textContent = active ? `쓰러짐 감지 · 로봇 ${a.robot}` : `쓰러짐 경보 확인됨 · 로봇 ${a.robot}`;
+  $("fall-alarm-detail").textContent = `감지 ${alarmClock(a.detected)}` +
+    (alert.hold > 0 ? ` · 이동 차단 ${Math.ceil(alert.hold)}초` : "") +
+    (active ? (alert.robot_link ? " · 본체 LED 빨강·부저 반복 중" : " · 본체 연결 없음(화면 경보만)") : ` · ${ALARM_BY[a.acked.by] || a.acked.by}에서 ${alarmClock(a.acked.at)} 확인`);
+  const links = [];
+  if (alert.mobile_url) links.push("모바일 경보 화면 " + alert.mobile_url);
+  if (alert.ntfy) links.push("ntfy " + alert.ntfy.status + (alert.ntfy.at ? " (" + alarmClock(alert.ntfy.at) + ")" : ""));
+  $("fall-alarm-links").textContent = links.join(" · ");
+}
+$("fall-alarm-ack").onclick = () => {
+  if (alarmSeq === null) return;
+  post("/api/alert/ack", { seq: alarmSeq }).catch(e => say("경보 확인 실패: " + e.message));
+};
+$("fall-alarm-log").onclick = () => $("review-tab").click();
+$("fall-alarm-close").onclick = () => { alarmClosed = alarmSeq; $("fall-alarm").hidden = true; };
+
 async function poll() {
   try {
     const s = await (await fetch("/api/state")).json();
+    showAlarm(s.alert);
+    showControl(s);
     showPatrolState(s);
     showTeam(s.team);
     $("robot").textContent = "로봇 " + s.robot + (s.robot_ip ? " · " + s.robot_ip : " · 찾는 중");
+    $("cam-robot").textContent = "로봇 " + s.robot;
     if (!cameraSource && (s.usb_camera || s.cam)) {
       cameraSource = { usb: s.usb_camera, url: s.cam, monitored: !!(s.monitor || s.fall || s.patrol) };
       $("camera-reconnect").hidden = false;
       connectCamera();
     }
     if (!cameraSource) $("cam").textContent = "카메라 설정 없음";
-    $("fall-status").hidden = !s.fall;
-    $("fall-status").textContent = s.fall ? `${s.fall} · 수신 ${s.fall_fps.toFixed(1)} FPS` : "";
-    if (s.fall_hold > 0) $("fall-status").textContent += ` · 이동 정지 ${Math.ceil(s.fall_hold)}초`;
+    // 쓰러짐 감지 줄은 평소(사람 확인·미검출)에는 숨기고, 의심·감지 불가·오류·이동 정지일 때만 표시
+    const fallNote = [
+      s.fall && /^(쓰러짐|감지 불가|감지 처리 오류)/.test(s.fall) ? s.fall : "",
+      s.fall_hold > 0 ? `쓰러짐 감지로 이동 정지 ${Math.ceil(s.fall_hold)}초` : "",
+    ].filter(Boolean).join(" · ");
+    $("fall-status").hidden = !fallNote;
+    $("fall-status").textContent = fallNote;
     if (s.epoch !== undefined && (motionEpoch === undefined || s.epoch >= motionEpoch)) {
       if (holding && holding.epoch !== s.epoch) stopMove(false);
       motionEpoch = s.epoch;
@@ -729,21 +1215,22 @@ async function poll() {
     if (monitor && (motionEpoch === undefined || monitor.epoch >= motionEpoch)) {
       if (holding && holding.epoch !== monitor.epoch) stopMove(false);
       motionEpoch = monitor.epoch;
-      const video = monitor.frame_age == null ? "영상 없음"
-        : `${monitor.fps.toFixed(1)} FPS · 마지막 수신 ${monitor.frame_age.toFixed(1)}초 전`;
-      const person = monitor.person == null ? "사람 확인 불가"
-        : monitor.person ? "사람 감지" : "사람 미감지";
-      const sonar = s.fresh && s.tel?.sonar_mm > 0
-        ? `전방 ${(s.tel.sonar_mm / 10).toFixed(1)} cm` : "전방 거리 확인 불가";
+      // 사람 감지는 영상 위 바운딩 박스로, 전방 거리는 로봇 상태 칸에 있으므로 여기서는 정지 사유·인사만 표시
       const reasons = [
         monitor.person_stop && "사람 감지",
         monitor.obstacle_stop && "전방 장애물",
       ].filter(Boolean);
       const event = reasons.length ? (monitor.override ? "수동 개입 중 · " : "정지 요청 · ") + reasons.join(", ") : "";
-      const greet = { waiting:"인사 준비", greeting:"인사 중", cooldown:"인사 쉬는 중" }[monitor.greet] || "";
-      $("monitor-status").hidden = false;
-      $("monitor-status").textContent = [video, person, sonar, event, greet].filter(Boolean).join(" · ");
+      const greet = { ready:"손 들면 인사", waiting:"인사 준비", greeting:"인사 중", cooldown:"인사 쉬는 중" }[monitor.greet] || "";
+      const line = [event, greet].filter(Boolean).join(" · ");
+      $("monitor-status").hidden = !line;
+      $("monitor-status").textContent = line;
     }
+    // 제목 옆: 수신 FPS·마지막 수신
+    const meta = monitor && monitor.frame_age != null
+      ? `${monitor.fps.toFixed(1)} FPS · ${monitor.frame_age.toFixed(1)}초 전`
+      : s.fall_fps != null ? `${s.fall_fps.toFixed(1)} FPS` : "";
+    $("cam-meta").textContent = meta;
     if (s.sensors_only) {
       controlsEnabled = canMove = false;
       stopMove(false);
@@ -771,23 +1258,23 @@ async function poll() {
     $("drive-state").textContent = "로봇 상태: " + (s.fresh && t ? states[t.state] || t.state : "확인 불가");
     if (s.fresh && t) {
       pill($("lock"), t.latched ? "잠김 · " + (REASON[t.reason] || t.reason) : "잠금 해제", t.latched ? "warn" : "ok");
-      $("s-state").textContent = t.state;
-      $("s-reason").textContent = REASON[t.reason] || t.reason;
-      $("s-batt").textContent = t.battery_mv == null ? "모름" : (t.battery_mv / 1000).toFixed(2) + " V";
+      statusCell("s-state", states[t.state] || t.state, t.latched ? "warn" : t.state === "moving" || t.state === "action" ? "ok" : "", t.state);
+      statusCell("s-reason", t.latched ? REASON[t.reason] || t.reason : "없음", t.latched ? (t.reason === "estop" || t.reason === "link_lost" ? "bad" : "warn") : "", t.reason);
+      statusCell("s-batt", t.battery_mv == null ? "모름" : (t.battery_mv / 1000).toFixed(2) + " V", t.warnings.includes("batt_low") ? "bad" : "");
       $("s-tilt").textContent = t.tilt.map(v => v == null ? "?" : v + "°").join(" / ");
-      $("s-warn").textContent = t.warnings.length ? t.warnings.join(", ") : "없음";
+      statusCell("s-warn", t.warnings.length ? t.warnings.map(w => WARN_KO[w] || w).join(", ") : "없음", t.warnings.length ? "warn" : "", t.warnings.join(", "));
       $("s-sonar").textContent = !t.has_sonar ? "지원 안 함(펌웨어)" : t.sonar_mm == null ? "모름 (측정 실패·범위 밖)"
         : (t.sonar_mm / 10).toFixed(1) + " cm";
       drawSonar({ mm: t.sonar_mm, has: t.has_sonar, fresh: s.fresh });
     } else {
       pill($("lock"), "잠금 확인 불가", "");
-      for (const id of ["s-state", "s-reason", "s-batt", "s-tilt", "s-warn", "s-sonar"]) $(id).textContent = "-";
+      for (const id of ["s-state", "s-reason", "s-batt", "s-tilt", "s-warn", "s-sonar"]) { $(id).textContent = "-"; $(id).dataset.tone = ""; }
       drawSonar({ mm: t?.sonar_mm, has: !!t?.has_sonar, fresh: false });
     }
     const ledOk = !!(t && t.has_sonar && s.fresh);
     showLed(s, ledOk);
     if (!ledOk) $("led-status").innerHTML = "로봇 연결 후 사용<br>(로봇을 움직이지 않음, 잠김 중에도 가능)";
-    $("s-fault").textContent = s.error || s.fault || "없음";
+    { const f = s.error || s.fault; statusCell("s-fault", f ? FAULT_KO[f] || f : "없음", f ? "bad" : "", f || ""); }
     canMove = !!(t && !t.latched && s.fresh && !s.emergency && !s.fall_hold);
     $("stand").disabled = $("reset").disabled = s.fall_hold > 0;
     document.querySelectorAll("[data-dir]").forEach(b => b.disabled = !canMove);
@@ -806,29 +1293,77 @@ const localTime = seconds => new Date(seconds * 1000).toLocaleString("ko-KR");
 const archiveUrl = () => $("archive").value === "samples" ? "/api/falls-samples" : "/api/falls";
 const photoUrl = (id, index) => archiveUrl() + "/" + id + "/photos/" + index;
 const eventSource = event => $("archive").value === "samples" ? "시연 사진" : "로봇 " + event.robot;
-let selectedEvent = null, lastEvent = null, listRequest = 0;
+let selectedEvent = null, lastEvent = null, listRequest = 0, shownEvents = [];
+const VERDICT_TONE = { "미검토": "warn", "쓰러짐 확인": "alarm", "오탐": "ok", "판단 보류": "hold" };
+const verdictTone = v => VERDICT_TONE[v] || "";
+const dayLabel = seconds => {
+  const d = new Date(seconds * 1000), today = new Date();
+  if (d.toDateString() === today.toDateString()) return "오늘";
+  return d.toLocaleDateString("ko-KR", { month:"long", day:"numeric", weekday:"short" });
+};
+const clockLabel = seconds => new Date(seconds * 1000).toLocaleTimeString("ko-KR", { hour:"2-digit", minute:"2-digit", second:"2-digit", hour12:false });
+function setBadge(el, verdict) { el.textContent = verdict; el.dataset.tone = verdictTone(verdict); }
+function renderStats() {
+  const box = $("rv-stats");
+  box.replaceChildren();
+  if (!shownEvents.length) return;
+  const count = v => shownEvents.filter(e => e.verdict === v).length;
+  const items = [["표시된 기록", shownEvents.length, ""], ["미검토", count("미검토"), "warn"], ["쓰러짐 확인", count("쓰러짐 확인"), "alarm"],
+                 ["오탐", count("오탐"), "ok"], ["판단 보류", count("판단 보류"), "hold"]];
+  for (const [name, n, tone] of items) {
+    const d = document.createElement("div"), s = document.createElement("span"), b = document.createElement("b");
+    d.className = "rv-stat"; d.dataset.tone = n ? tone : ""; s.textContent = name; b.textContent = n + "건";
+    d.append(s, b); box.append(d);
+  }
+}
+function eventCard(event) {
+  const card = document.createElement("button"), thumb = document.createElement("div"), image = new Image();
+  const badge = document.createElement("span"), body = document.createElement("div");
+  card.type = "button"; card.className = "rv-card"; card.dataset.tone = verdictTone(event.verdict);
+  thumb.className = "rv-thumb"; badge.className = "rv-badge"; setBadge(badge, event.verdict);
+  image.src = photoUrl(event.id, 1); image.alt = ""; image.loading = "lazy";
+  image.onerror = () => { image.hidden = true; };
+  thumb.append(image, badge);
+  body.className = "rv-body";
+  const clock = document.createElement("span"), meta = document.createElement("span");
+  clock.className = "rv-clock"; clock.textContent = clockLabel(event.detected);
+  meta.className = "rv-meta"; meta.textContent = dayLabel(event.detected) + " · " + eventSource(event);
+  body.append(clock, meta);
+  if (event.note) { const n = document.createElement("span"); n.className = "rv-note"; n.textContent = event.note; body.append(n); }
+  card.append(thumb, body);
+  card.setAttribute("aria-label", `${dayLabel(event.detected)} ${clockLabel(event.detected)} ${eventSource(event)} ${event.verdict}`);
+  card.onclick = () => openEvent(event);
+  return card;
+}
 
 function openEvent(event) {
   selectedEvent = event;
   $("review-info").textContent = "";
   $("review-list").hidden = true;
   $("review-form").hidden = false;
-  $("event-title").textContent = localTime(event.detected) + " · " + eventSource(event) + " · 쓰러짐 의심";
+  $("rv-tools").hidden = true;
+  $("event-sub").textContent = "쓰러짐 의심 · " + eventSource(event);
+  $("event-title").textContent = dayLabel(event.detected) + " " + clockLabel(event.detected);
+  setBadge($("event-badge"), event.verdict);
   $("photos").replaceChildren();
   event.photos.forEach((photo, index) => {
     const figure = document.createElement("figure"), caption = document.createElement("figcaption");
     const button = document.createElement("button"), image = new Image();
-    const name = index ? "감지 확인" : "첫 의심";
+    const name = index ? "경보 후 (LED 빨강)" : "첫 의심";
     image.src = photoUrl(event.id, index);
     image.alt = name + " · 쓰러짐 의심 대상 표시";
-    caption.textContent = name + " · " + new Date(photo.received * 1000).toLocaleTimeString("ko-KR",
+    const title = document.createElement("b"), when = document.createElement("span");
+    title.textContent = name;
+    when.textContent = new Date(photo.received * 1000).toLocaleTimeString("ko-KR",
       { hour:"2-digit", minute:"2-digit", second:"2-digit", fractionalSecondDigits:3 });
+    caption.append(title, when);
+    image.onerror = () => { figure.hidden = true; };
     button.type = "button";
     button.setAttribute("aria-label", name + " 사진 확대 또는 축소");
     button.onclick = () => figure.classList.toggle("expanded");
     button.append(image); figure.append(caption, button); $("photos").append(figure);
   });
-  $("verdict").value = event.verdict === "미검토" ? "" : event.verdict;
+  $("verdict").value = event.verdict === "미검토" ? "쓰러짐 확인" : event.verdict;  // 미검토면 '쓰러짐 확인'을 기본으로
   $("review-note").value = event.note;
   $("review-time").textContent = event.reviewed ? "마지막 수정 " + localTime(event.reviewed) : "";
 }
@@ -841,17 +1376,19 @@ async function loadEvents(append = false) {
     if (!response.ok) throw new Error("사건 목록을 읽을 수 없습니다.");
     const events = await response.json();
     if (request !== listRequest || selectedEvent) return;
-    if (!append) $("events").replaceChildren();
+    if (!append) { $("events").replaceChildren(); shownEvents = []; }
     for (const event of events) {
-      const button = document.createElement("button"), image = new Image();
-      image.src = photoUrl(event.id, 1); image.alt = ""; image.loading = "lazy";
-      button.append(image, localTime(event.detected) + " · " + eventSource(event) + " · " + event.verdict);
-      button.onclick = () => openEvent(event);
-      $("events").append(button);
+      $("events").append(eventCard(event));
+      shownEvents.push(event);
       lastEvent = event.id;
     }
     $("older").hidden = events.length < 25;
-    $("review-info").textContent = $("events").childElementCount ? "" : "기록된 쓰러짐 의심 사건이 없습니다.";
+    if (!shownEvents.length) {
+      const empty = document.createElement("p");
+      empty.className = "rv-empty"; empty.textContent = "기록된 쓰러짐 의심 사건이 없습니다.";
+      $("events").append(empty);
+    }
+    renderStats();
   } catch (error) {
     if (request === listRequest) $("review-info").textContent = error.message;
   } finally {
@@ -859,10 +1396,32 @@ async function loadEvents(append = false) {
   }
 }
 
+// 쓰러짐 로그 삭제: 확인 창을 거친 뒤에만 보냄(되돌릴 수 없음)
+$("delete-event").onclick = async () => {
+  if (!selectedEvent) return;
+  const name = localTime(selectedEvent.detected) + " · " + eventSource(selectedEvent);
+  if (!confirm(`이 기록(${name})과 사진 두 장을 삭제할까요?\n삭제하면 되돌릴 수 없습니다.`)) return;
+  try {
+    await post(archiveUrl() + "/" + selectedEvent.id + "/delete", { confirm: true });
+    showList();
+    $("review-info").textContent = "기록을 삭제했습니다.";
+  } catch (e) { $("review-info").textContent = "삭제 실패: " + e.message; }
+};
+$("delete-all-events").onclick = async () => {
+  const which = $("archive").value === "samples" ? "시연 사진" : "실제 카메라";
+  if (!confirm(`${which} 쓰러짐 기록을 모두 삭제할까요?\n사진까지 전부 지워지며 되돌릴 수 없습니다.`)) return;
+  try {
+    const r = await post(archiveUrl() + "/delete-all", { confirm: true });
+    showList();
+    $("review-info").textContent = `${r.deleted}건을 삭제했습니다.`;
+  } catch (e) { $("review-info").textContent = "삭제 실패: " + e.message; }
+};
+
 function showList() {
   selectedEvent = null;
   $("review-list").hidden = false;
   $("review-form").hidden = true;
+  $("rv-tools").hidden = false;
   loadEvents();
 }
 let patrolOwner = null, previewBusy = false, patrolStarting = false, heartBusy = false;
@@ -871,16 +1430,213 @@ function leavePatrol() {
   if (teamOwner) stopTeam("stop");
   stopMove();
 }
-for (const view of ["drive", "patrol", "team", "review"]) {
+for (const view of ["drive", "patrol", "team", "review", "control"]) {
   $(view + "-tab").onclick = () => {
     if ($(view + "-view").hidden) leavePatrol();
-    for (const other of ["drive", "patrol", "team", "review"]) {
+    for (const other of ["drive", "patrol", "team", "review", "control"]) {
       $(other + "-view").hidden = other !== view;
       $(other + "-tab").setAttribute("aria-pressed", String(other === view));
     }
     if (view === "review") showList();
+    if (view === "control") { ccFrame(); ccEvents(); }
   };
 }
+
+// 관제 센터: 기존 /api/state·/api/camera·/api/falls 를 한 화면에 모음. 조종은 하지 않음
+let ccTimer = null, ccFrameUrl = null, ccShownEvent = null, ccLastAlarm = null;
+const ccVisible = () => !$("control-view").hidden && !document.hidden;
+async function ccFrame() {
+  clearTimeout(ccTimer);
+  if (!ccVisible()) return;
+  try {
+    const r = await fetch("/api/camera", { cache: "no-store" });
+    if (!r.ok) throw new Error((await r.json()).error || r.status);
+    const blob = await r.blob();
+    if (ccFrameUrl) URL.revokeObjectURL(ccFrameUrl);
+    ccFrameUrl = URL.createObjectURL(blob);
+    const img = $("cc-cam").querySelector("img") || new Image();
+    img.alt = "현장 카메라"; img.src = ccFrameUrl;
+    if (!img.isConnected) $("cc-cam").replaceChildren(img);
+  } catch (e) {
+    $("cc-cam").textContent = "영상 없음 · " + e.message;
+  } finally {
+    if (ccVisible()) ccTimer = setTimeout(ccFrame, 300);
+  }
+}
+// 오늘 타임라인 = 서버의 오늘 쓰러짐 기록(감지) + 이 화면에서 본 확인 기록(확인)
+let ccFalls = [], ccAcks = [];
+function ccRenderTimeline() {
+  const items = [
+    ...ccFalls.map(e => ({ t: e.detected, tag: "감지", tone: "alarm", text: `로봇 ${e.robot} · 쓰러짐 감지`, event: e })),
+    ...ccAcks.map(x => ({ t: x.t, tag: "확인", tone: "ok", text: x.text })),
+  ].sort((a, b) => b.t - a.t);
+  const list = $("cc-timeline");
+  if (!items.length) {
+    const li = document.createElement("li"); li.className = "cc-empty"; li.textContent = "오늘 기록 없음";
+    list.replaceChildren(li); return;
+  }
+  list.replaceChildren(...items.map(it => {
+    const li = document.createElement("li");
+    const time = document.createElement("time"); time.textContent = alarmClock(it.t);
+    const tag = document.createElement("span"); tag.className = "cc-tag " + it.tone; tag.textContent = it.tag;
+    const text = document.createElement("span"); text.textContent = it.text;
+    const end = document.createElement("span");
+    if (it.event) {
+      const v = document.createElement("span");
+      v.className = "cc-verdict" + (it.event.verdict === "미검토" ? " warn" : "");
+      v.textContent = it.event.verdict;
+      const b = document.createElement("button"); b.type = "button"; b.textContent = "판정";
+      b.onclick = () => { $("archive").value = "live"; $("review-tab").click(); openEvent(it.event); };
+      end.append(v, " ", b);
+    }
+    li.append(time, tag, text, end);
+    return li;
+  }));
+}
+async function ccEvents() {
+  if (!ccVisible()) return;
+  try {
+    const r = await fetch("/api/falls");
+    if (!r.ok) throw new Error("기록을 읽을 수 없습니다");
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    ccFalls = (await r.json()).filter(e => e.detected * 1000 >= start.getTime());
+    const unreviewed = ccFalls.filter(e => e.verdict === "미검토").length;
+    $("cc-events-info").textContent = ccFalls.length ? `쓰러짐 ${ccFalls.length}건 · 판정 대기 ${unreviewed}건` : "";
+    $("kpi-falls-v").textContent = ccFalls.length + "건";
+    $("kpi-unreviewed-v").textContent = unreviewed + "건";
+    $("kpi-falls").dataset.tone = ccFalls.length ? "warn" : "";
+    $("kpi-unreviewed").dataset.tone = unreviewed ? "warn" : "";
+    ccRenderTimeline();
+  } catch (e) { $("cc-events-info").textContent = e.message; }
+}
+setInterval(ccEvents, 10000);
+// 로봇 사진이 있으면 사진, 없으면 그림
+$("cc-robot-photo").onload = () => { $("cc-robot-photo").hidden = false; $("cc-robot-svg").hidden = true; };
+$("cc-robot-photo").onerror = () => { $("cc-robot-photo").hidden = true; $("cc-robot-svg").hidden = false; };
+// 사진을 못 불러오면(삭제된 사건 등) 그 칸을 숨겨 엑박이 보이지 않게
+// 사진 크게 보기: 누르면 화면 가득, 다시 누르면 닫기
+function zoomPhoto(src) {
+  const box = document.createElement("div"), img = new Image(), x = document.createElement("span");
+  box.id = "photo-zoom"; img.src = src; img.alt = "크게 본 사진"; x.textContent = "눌러서 닫기 ✕";
+  box.append(img, x);
+  box.onclick = () => box.remove();  // Esc 는 비상 정지 키라 가로채지 않음(클릭으로만 닫기)
+  document.body.append(box);
+}
+for (const id of ["cc-p0", "cc-p1"]) $(id).addEventListener("click", () => $(id).src && zoomPhoto($(id).src));
+for (const id of ["cc-p0", "cc-p1"]) {
+  $(id).onerror = () => { $(id).closest("figure").hidden = true; };
+  $(id).onload = () => { $(id).closest("figure").hidden = false; };
+}
+document.addEventListener("visibilitychange", () => { if (ccVisible()) ccFrame(); });
+function ccLog(text) {
+  ccAcks.push({ t: Date.now() / 1000, text });
+  ccRenderTimeline();
+}
+function ccSys(id, tone, text) {  // 시스템 상태 한 줄: 색 점 + 값
+  const li = $(id);
+  li.querySelector(".cc-dot").className = "cc-dot " + tone;
+  li.querySelector("b").textContent = text;
+}
+const CC_STATE = { action: "인사 중", moving: "이동 중", idle: "대기" };
+function showControl(s) {
+  const alert = s.alert || {}, a = alert.alarm, t = s.tel;
+  const active = !!(a && !a.acked);
+  const linked = !s.sensors_only && !!alert.robot_link;
+  // 1단: 요약 카드
+  $("kpi-level").dataset.tone = active ? "alarm" : a ? "warn" : "ok";
+  $("kpi-level-v").textContent = active ? "L3 긴급" : a ? "확인됨" : "정상";
+  $("kpi-level-s").textContent = active ? "쓰러짐 · 확인 대기" : a ? `${ALARM_BY[a.acked.by] || a.acked.by} ${alarmClock(a.acked.at)}` : "감시 중";
+  const people = alert.people;
+  $("kpi-people-now").textContent = !people ? "-" : people.now == null ? "?" : people.now + "명";
+  $("kpi-people").dataset.tone = people && people.now > 0 ? "ok" : "";
+  $("kpi-people-today").textContent = people ? people.today + "회" : "-";
+  const robotState = s.sensors_only ? "카메라만" : !linked ? "끊김" : t?.latched ? "잠김" : (CC_STATE[t?.state] || t?.state || "-");
+  $("kpi-robot-v").textContent = robotState;
+  $("kpi-robot").dataset.tone = !linked ? "" : t?.latched ? "warn" : "ok";
+  $("kpi-robot-s").textContent = t && t.battery_mv != null ? `배터리 ${(t.battery_mv / 1000).toFixed(2)} V` : "배터리 -";
+  // 2단 왼쪽: 카메라 위 표시
+  $("cc-robot").textContent = "로봇 " + (s.robot || "?");
+  const fps = s.monitor?.fps ?? s.fall_fps;
+  $("cc-fps").textContent = fps != null ? fps.toFixed(1) + " FPS" : "영상 없음";
+  ccBlurOn = !!alert.blur_faces;
+  $("cc-blur").textContent = alert.blur_faces ? "얼굴 블러 켜짐 ●" : "얼굴 블러 꺼짐 ○";
+  $("cc-blur").disabled = !s.fall;
+  $("cc-blur").className = "cc-chip cc-chip-tr" + (alert.blur_faces ? " ok" : "");
+  $("cc-detect").textContent = active ? "쓰러짐 감지" : s.fall ? "감지: " + s.fall : "쓰러짐 감지 꺼짐";
+  $("cc-detect").className = "cc-chip cc-chip-bl" + (active ? " alarm" : "");
+  // 2단 오른쪽: 상황판
+  $("cc-status-card").classList.toggle("alarm", active);
+  $("cc-status-card").classList.toggle("acked", !!(a && a.acked));
+  $("cc-head-dot").className = "cc-dot " + (active ? "alarm" : a ? "warn" : "ok");
+  $("cc-ack").hidden = !active;
+  if (!a) {
+    $("cc-headline").textContent = "정상 감시 중";
+    $("cc-detail").textContent = "쓰러짐 감지 시 관제 센터 · 모바일 · ntfy로 경보 전송";
+  } else if (active) {
+    $("cc-headline").textContent = "쓰러짐 경보";
+    $("cc-detail").textContent = `로봇 ${a.robot} · 감지 ${alarmClock(a.detected)} · 확인 대기 중`;
+  } else {
+    $("cc-headline").textContent = "출동 확인됨";
+    $("cc-detail").textContent = `로봇 ${a.robot} · 감지 ${alarmClock(a.detected)} · ${ALARM_BY[a.acked.by] || a.acked.by}에서 ${alarmClock(a.acked.at)} 확인`;
+  }
+  const fig = $("cc-robot-fig");
+  fig.dataset.mode = active ? "fall" : !linked ? "off" : s.monitor?.obstacle_stop ? "obstacle"
+    : s.monitor?.person_stop ? "person" : "normal";
+  const led = active ? "rgb(255, 0, 0)" : Array.isArray(s.led) && s.led.some(v => v > 0)
+    ? `rgb(${s.led.join(", ")})` : "#3a414c";
+  fig.style.setProperty("--led", led);
+  $("cc-robot-name").textContent = `MechDog · 로봇 ${s.robot || "?"}`;
+  $("cc-robot-state").textContent = active ? "쓰러짐 경보 · 정지" : !linked ? (s.sensors_only ? "카메라만 연결" : "본체 연결 끊김") : robotState;
+  if (a && a.event && ccShownEvent !== a.event) {
+    ccShownEvent = a.event;
+    $("cc-p0").src = `/api/falls/${a.event}/photos/0`;
+    $("cc-p1").src = `/api/falls/${a.event}/photos/1`;
+  }
+  $("cc-photos").hidden = !(active && a.event);
+  // 타임라인: 새 경보면 서버 기록을 다시 읽고, 확인되면 확인 줄을 더함
+  const key = a ? a.seq + ":" + (a.acked ? "ack" : "new") : null;
+  if (key && key !== ccLastAlarm) {
+    if (a.acked && ccLastAlarm !== null) ccLog(a.acked.by === "auto" ? `사람이 일어나 경보 자동 해제 · 로봇 ${a.robot}`
+                                                   : `${ALARM_BY[a.acked.by] || a.acked.by}에서 출동 확인 · 로봇 ${a.robot}`);
+    if (!a.acked) setTimeout(ccEvents, 1500);  // 사진 기록이 저장된 뒤 읽음
+    ccLastAlarm = key;
+  }
+  // 시스템 상태
+  ccSys("sys-link", s.sensors_only ? "" : linked ? (t?.latched ? "warn" : "ok") : "alarm",
+        s.sensors_only ? "카메라만" : linked ? (t?.latched ? "연결 · 잠김" : "연결됨") : "끊김");
+  const mv = t?.battery_mv;
+  ccSys("sys-batt", mv == null ? "" : mv < 7000 ? "alarm" : mv < 7400 ? "warn" : "ok", mv == null ? "-" : (mv / 1000).toFixed(2) + " V");
+  ccSys("sys-hold", alert.hold > 0 ? "warn" : "ok", alert.hold > 0 ? Math.ceil(alert.hold) + "초 남음" : "없음");
+  ccSys("sys-led", !t || !t.has_sonar ? "" : active ? "alarm" : "ok",
+        !t || !t.has_sonar ? "지원 안 함" : active ? "빨강 (쓰러짐)" : s.monitor?.obstacle_stop ? "주황 (장애물)"
+          : s.monitor?.person_stop ? "초록" : "흰색");
+  ccSys("sys-mobile", alert.mobile_url ? "ok" : "", alert.mobile_url ? alert.mobile_url.replace(/^http:\/\//, "").replace(/\/$/, "") : "꺼짐");
+  ccSys("sys-ntfy", !alert.ntfy ? "" : /실패/.test(alert.ntfy.status) ? "alarm" : "ok",
+        !alert.ntfy ? "꺼짐" : alert.ntfy.status + (alert.ntfy.at ? " " + alarmClock(alert.ntfy.at) : ""));
+}
+let ccBlurOn = false;
+$("cc-blur").onclick = () => {
+  $("cc-blur").disabled = true;
+  post("/api/blur", { on: !ccBlurOn })
+    .then(r => { ccBlurOn = r.on; $("cc-blur").textContent = r.on ? "얼굴 블러 켜짐 ●" : "얼굴 블러 꺼짐 ○"; })
+    .catch(e => ccLog("블러 전환 실패: " + e.message))
+    .finally(() => { $("cc-blur").disabled = false; });
+};
+$("cc-ack").onclick = () => {
+  if (alarmSeq === null) return;
+  post("/api/alert/ack", { seq: alarmSeq }).catch(e => ccLog("확인 실패: " + e.message));
+};
+// 한 화면 맞춤: 지금 보이는 관제 센터·자율주행 탭의 위쪽 위치를 재서 높이 계산에 씀
+function fitView() {
+  const v = document.querySelector("#control-view:not([hidden]), #patrol-view:not([hidden]), #drive-view:not([hidden]) .top-row");
+  if (!v) return;
+  scrollTo(0, 0);
+  document.documentElement.style.setProperty("--view-top", Math.round(v.getBoundingClientRect().top) + "px");
+}
+addEventListener("resize", fitView);
+requestAnimationFrame(fitView);
+for (const id of ["drive-tab", "patrol-tab", "team-tab", "review-tab", "control-tab"])
+  document.getElementById(id).addEventListener("click", () => requestAnimationFrame(fitView));
 function courseIds(id = "patrol-route") {
   const fields = $(id).value.split(",").map(s => s.trim());
   if (fields.length > 24 || fields.some(s => !/^\d{1,3}$/.test(s) || Number(s) >= 587)) {
@@ -936,10 +1692,33 @@ $("patrol-mode").onchange = () => {
   $("patrol-mode-help").textContent = MODE_HELP[$("patrol-mode").value];
   $("patrol-turn-row").hidden = line;
   $("patrol-calibrate-row").hidden = line || !!patrolArriveMm;
+  $("patrol-arrival-row").hidden = line;  // 선 기반은 파란 띠에서 멈추므로 도착 판단 선택이 필요 없음
+  for (const b of document.querySelectorAll(".arrival-pick"))
+    b.setAttribute("aria-pressed", String((b.dataset.arrival === "test") === !!patrolArriveMm));
+  $("patrol-arrive-label").hidden = !patrolArriveMm;
+  $("patrol-arrival-help").textContent = patrolArriveMm
+    ? `임시 시험: 태그를 향해 걷다가 앞 초음파 거리가 ${Math.round(patrolArriveMm / 10)} cm 이하가 되면 도착. 지점별 크기 기억 필요 없음. 실물 검증 전이니 곁에서 정지 버튼을 누를 수 있게 하세요.`
+    : "정식: 태그가 미리 기억한 크기만큼 크게 보이면 도착. 방문 순서의 태그마다 '여기서 멈춤' 크기를 먼저 기억하세요.";
 };
+// 도착 방식 선택: 서버에 바로 반영(순찰 중에는 서버가 거절). 방식을 바꾸면 이어서 가기·도착 확인 기록은 비워짐
+async function setArrival(test) {
+  const cm = Math.round(Number($("patrol-arrive-cm").value));
+  if (test && !(cm >= 30 && cm <= 150)) { $("patrol-error").textContent = "멈출 거리는 30~150 cm로 입력하세요"; return; }
+  try {
+    await post("/api/patrol/arrival", { test, mm: (test ? cm : Math.round((patrolTestMm || 400) / 10)) * 10 });
+    $("patrol-error").textContent = "";
+  } catch (e) { $("patrol-error").textContent = "도착 방식 변경 실패: " + e.message; }
+}
+let patrolTestMm = null;
+for (const b of document.querySelectorAll(".arrival-pick")) b.onclick = () => setArrival(b.dataset.arrival === "test");
+$("patrol-arrive-cm").onchange = () => { if (patrolArriveMm) setArrival(true); };
 $("patrol-mode").onchange();  // 기본: 선 없음
 function showPatrolState(s) {
   const p = s.patrol;
+  if (p?.test_mm && patrolTestMm !== p.test_mm) {
+    patrolTestMm = p.test_mm;
+    if (document.activeElement !== $("patrol-arrive-cm")) $("patrol-arrive-cm").value = Math.round(p.test_mm / 10);
+  }
   if (patrolArriveMm !== (p?.arrive_mm || null)) { patrolArriveMm = p?.arrive_mm || null; $("patrol-mode").onchange(); }
   $("patrol-course").disabled = !p || p.active || patrolStarting;
   const seen = p?.visible;
@@ -960,6 +1739,7 @@ function showPatrolState(s) {
     s.emergency || s.tel?.state !== "idle" || s.tel?.latched || (!p.arrive_mm && !(s.tel?.sonar_mm > 300)) || s.fall_hold > 0;
   $("patrol-restart").disabled = $("patrol-start").disabled;
   $("patrol-restart").hidden = !p?.arrive_mm;  // 이어서 가기는 초음파 도착 모드에만 있음
+  $("patrol-why").dataset.tone = why.length ? "warn" : "ok";
   $("patrol-why").textContent = why.length ? "⛔ 아직 시작할 수 없음: " + why.join(" · ")
     : p?.active ? "" : "✅ 시작할 수 있습니다. 로봇 앞을 비우고 순찰 시작을 누르세요.";
   // 숨기지 않고 상태를 글자로: 잠김이면 누를 수 있는 "잠금 해제", 풀렸으면 "잠금 해제 완료"(누를 필요 없음)
@@ -972,11 +1752,10 @@ function showPatrolState(s) {
   showArrival(p);
   showNav(p, s);
   $("patrol-sizes").textContent = p?.arrive_mm
-    ? "멈추는 기준 (임시 시험): 태그를 향해 걷다가 앞 초음파 거리가 " + Math.round(p.arrive_mm / 10) +
-      " cm 이하가 되면 멈추고, 완전히 선 뒤 태그 번호를 확인합니다."
+    ? "멈춤 기준: 앞 초음파 " + Math.round(p.arrive_mm / 10) + " cm 이하"
     : p?.calibrated.length
-      ? "'여기서 멈춤' 크기를 기억해 둔 태그: " + p.calibrated.join(", ") + "번 (선 없음 방식은 방문 순서의 모든 태그가 여기 있어야 시작됩니다)"
-      : "'여기서 멈춤' 크기를 기억해 둔 태그가 아직 없습니다. 선 없음 방식은 먼저 태그마다 기억시켜야 합니다.";
+      ? "멈춤 크기 기억한 태그: " + p.calibrated.join(", ") + "번"
+      : "멈춤 크기 기억한 태그 없음 (정식은 태그마다 필요)";
   $("patrol-status").textContent = p ? ["상태: " + p.reason, p.target != null ? "지금 찾아가는 태그: " + p.target + "번" : "",
     "도착한 태그: " + (p.visits.join(" → ") || "아직 없음"),
     !s.allow_real ? "카메라만 연결된 미리보기 모드(로봇은 움직이지 않음)" : ""].filter(Boolean).join(" · ")
@@ -1000,7 +1779,8 @@ const PATROL_FIX = [
 ];
 function arrivalLine(a) {
   const fix = a.ok === false && PATROL_FIX.find(([key]) => a.text.includes(key));
-  return [(a.ok === true ? "✅ " : a.ok === false ? "❌ " : a.ok === "start" ? "▶ " : "🔎 ") + a.text,
+  return [(a.t ? alarmClock(a.t) + " " : "") + (a.ok === true ? "✅ " : a.ok === false ? "❌ " : a.ok === "start" ? "▶ " : "🔎 ") + a.text,
+    a.way ? "[" + a.way + "]" : "",
     fix ? "해결: " + fix[1] : "",
     "보인 태그: " + (a.seen.length ? a.seen.join(", ") + "번" : "없음"),
     "초음파: " + (a.sonar_mm ? Math.round(a.sonar_mm / 10) + " cm" : "없음"),
@@ -1042,7 +1822,7 @@ function showNav(p, s) {
 }
 function showArrival(p) {
   const log = p?.log || [], list = $("patrol-log");
-  $("patrol-arrival").hidden = !p?.arrive_mm && !log.length;
+  $("patrol-arrival").hidden = !p;
   $("patrol-arrival-text").textContent = log.length ? "" : "아직 기록 없음";
   const keep = new Set(log.map(a => String(a.n)));
   for (const li of [...list.children]) {
@@ -1140,7 +1920,9 @@ $("review-form").onsubmit = async e => {
   $("save-review").disabled = true;
   try {
     await post(archiveUrl() + "/" + event.id + "/review", { verdict:$("verdict").value, note:$("review-note").value });
+    event.verdict = $("verdict").value || "미검토"; event.note = $("review-note").value;
     if (selectedEvent === event) {
+      setBadge($("event-badge"), event.verdict);
       $("review-time").textContent = "방금 저장";
       $("review-info").textContent = "판정과 메모를 저장했습니다.";
     }
