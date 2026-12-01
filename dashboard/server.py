@@ -47,12 +47,15 @@ GREET_WAIT_S = 2.0       # 감지 뒤 로봇이 멈춰 대기 상태가 되기�
 GREET_COOLDOWN_S = 3.0   # 인사가 끝난 뒤 다시 인사하지 않는 시간(시연용으로 10초→3초, 사용자 결정)
 GREET_LOST_S = 2.0       # 동작 최대 시간이 지나고도 끝남을 못 보면 추적을 그만두는 여유
 FALL_LED = (255, 0, 0)  # 쓰러짐 경보 중 초음파 LED(빨강, 계속 켜짐). 확인 전까지 유지
-PERSON_LED = (0, 255, 0)      # 사람 감지·인사(초록)
-OBSTACLE_LED = (255, 100, 0)  # 전방 30 cm 이내 장애물(주황 — 이 LED에선 노랑에 가깝게 보임)
+PERSON_LED = (0, 255, 0)      # 사람 감지(초록)
+GREET_LED = (0, 0, 255)       # 인사하는 동안(파랑). 끝나면 사람이 보이면 다시 초록
+OBSTACLE_LED = (255, 255, 0)  # 전방 30 cm 이내 장애물(노랑 — 주황과 구분되게 초록 최대)
+FLAME_LED = (255, 80, 0)      # 불꽃 의심(주황 — 노랑과 구분되게 초록을 낮춤)
 NORMAL_LED = (255, 255, 255)  # 평소(흰색)
 AUTO_RELEASE_GRACE_S = 5.0  # 경보 창이 뜬 뒤 이 시간 동안은 자동 해제하지 않음(경보 창·사진을 볼 시간)
 ALERT_PHOTO_WAIT_S = 4.0    # 경보 창·알림은 '경보 후' 사진이 저장되면 띄움. 이 시간 안에 사진이 없으면 사진 없이 띄움
 AUTO_RELEASE_HOLD_S = 2.0   # 마지막 쓰러짐 자세 뒤 이 시간 동안 쓰러짐이 다시 안 보이고, 그 뒤 서 있는 사람이 보이면 자동 해제
+FLAME_RELEASE_S = 5.0       # 불꽃 경보: 불꽃이 이 시간 동안 안 보이면 자동 해제
 AUTO_RELEASE_SEEN_S = 1.5   # 서 있는 사람이 이 시간 안에 보였어야 함(지금도 화면에 있음)
 FALL_TONE_PERIOD_S = 2.0  # 쓰러짐 경보 부저 반복 간격(확인 누를 때까지)
 
@@ -239,6 +242,7 @@ class Console:
         self.mobile_url = None
         if fall:
             fall.on_fall = self.fall_detected
+            fall.on_flame = self.flame_detected
             fall.on_recorded = self.fall_recorded
         if fall and self.link:
             last = self.events.last_detection(robot)
@@ -253,10 +257,14 @@ class Console:
         self.error = None
         self.running = True
 
-    def fall_detected(self):
+    def flame_detected(self):
+        """불꽃 의심: 쓰러짐과 같은 흐름(정지·30초 이동 차단·주황 LED → 사진 → 경보 창·모바일·ntfy)."""
+        self.fall_detected("flame")
+
+    def fall_detected(self, kind="fall"):
         with self.lock:
             if self.link:
-                self.end_patrol("쓰러짐 감지")
+                self.end_patrol("불꽃 감지" if kind == "flame" else "쓰러짐 감지")
                 self.hold_until = time.monotonic() + 30
                 self.greet_until = self.greet_sent = None
                 self.greet_seen_action = False
@@ -267,7 +275,7 @@ class Console:
             self.alarm_seq += 1
             # 순서: 정지·빨간 LED(지금) → 'LED 바뀐 뒤' 사진 저장(fall_recorded) → 경보 창·모바일·ntfy(shown)
             self.alarm = {"seq": self.alarm_seq, "robot": self.robot, "detected": time.time(),
-                          "event": None, "acked": None, "shown": None}
+                          "event": None, "acked": None, "shown": None, "kind": kind}
             self.next_alarm_tone = 0
 
     def fall_recorded(self, event):
@@ -312,10 +320,15 @@ class Console:
             return
         if self.alarm["shown"] is None or time.time() - self.alarm["shown"] < AUTO_RELEASE_GRACE_S:
             return
-        fallen_seen, standing_seen = self.fall.release_evidence()
-        now = time.monotonic()
-        if (now - fallen_seen >= AUTO_RELEASE_HOLD_S and standing_seen > fallen_seen
-                and now - standing_seen <= AUTO_RELEASE_SEEN_S):
+        if self.alarm.get("kind") == "flame":
+            # 불꽃: FLAME_RELEASE_S 동안 불꽃이 안 보이면(촛불을 끔) 자동 해제
+            release = self.fall.flame_gone_for() >= FLAME_RELEASE_S
+        else:
+            fallen_seen, standing_seen = self.fall.release_evidence()
+            now = time.monotonic()
+            release = (now - fallen_seen >= AUTO_RELEASE_HOLD_S and standing_seen > fallen_seen
+                       and now - standing_seen <= AUTO_RELEASE_SEEN_S)
+        if release:
             self._ack_locked("auto")
             if self.ntfy:
                 self.ntfy.notify_release(self.alarm)  # 모바일에도 '사람 일어남 · 경보 해제' 알림
@@ -483,12 +496,18 @@ class Console:
         if not self.link.fresh() or not self.link.latest.has_sonar:
             self.applied_led = None
             return
-        if self.alarm_active():
-            desired = FALL_LED  # 쓰러짐 경보가 다른 색보다 우선(빨강 계속 켜짐)
+        # 우선순위: 쓰러짐(빨강) > 불꽃(주황) > 장애물(노랑) > 인사 중(파랑) > 사람(초록) > 평소(흰색)
+        kind = self.alarm.get("kind", "fall") if self.alarm_active() else None
+        if kind == "fall":
+            desired = FALL_LED
+        elif kind == "flame" or (self.fall and self.fall.flame_now()):
+            desired = FLAME_LED
         elif self.monitor and self.obstacle_stop:
-            desired = OBSTACLE_LED  # 장애물이 사람보다 우선(멈춤 신호)
+            desired = OBSTACLE_LED
+        elif self.monitor and self.greet_sent is not None:
+            desired = GREET_LED
         elif self.monitor and self.person_stop:
-            desired = PERSON_LED    # 사람 감지·인사
+            desired = PERSON_LED
         else:
             desired = self.manual_led  # 평소(기본 흰색)
         if desired != self.applied_led:
@@ -574,6 +593,7 @@ class Console:
             t = self.link.latest
             return {
                 "alert": self._alert_public(),
+                "flame_now": bool(self.fall and self.fall.flame_now()),  # 불꽃이 1초 안에 보임(LED 주황)
                 "patrol": self.patrol.state() if self.patrol else None,
                 "allow_real": self.allow_real,
                 "robot": self.link.robot,

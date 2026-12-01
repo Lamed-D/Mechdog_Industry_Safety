@@ -15,6 +15,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from dashboard.fall_events import DATA_DIR
+from dashboard.flame_detection import FlameTracker
 
 PERSON_HOLD_S = 1.5  # 사람 확정 뒤 한두 장 놓쳐도 '사람 있음'을 유지하는 시간(영상이 고르지 않을 때 인사 취소 방지)
 LED_PHOTO_DELAY_S = 1.0   # 쓰러짐 확정(빨간 LED 명령) 뒤 이만큼 지난 첫 영상을 두 번째 사진('경보 후')으로 저장
@@ -113,6 +114,8 @@ def soft_blur(image, boxes):
 
 
 PERSON_COLOR = (0, 230, 118)  # 사람: 비비드 그린
+FLAME_COLOR = (255, 120, 0)   # 불꽃 의심: 주황
+FLAME_COOLDOWN_S = 30.0       # 불꽃 사건을 다시 기록하지 않는 시간(같은 촛불로 기록이 쌓이지 않게)
 FALL_COLOR = (255, 45, 85)    # 쓰러짐 의심: 비비드 레드
 
 
@@ -178,8 +181,15 @@ class FallDetection:
         self.tracks = []
         self.on_fall = None
         self.on_recorded = None
-        self.pending = None  # 확정 뒤 '경보 후' 사진을 기다리는 사건: dict(track, first, fallback, due)
+        self.pending = None  # 확정 뒤 '경보 후' 사진을 기다리는 쓰러짐 사건: dict(kind, box, first, fallback, due, slot)
+        self.flame_pending = None  # 같은 방식의 불꽃 사건(쓰러짐과 따로 기다림)
         self.pending_lock = Lock()
+        self.on_flame = None
+        self.flame = FlameTracker()
+        self.flame_boxes = (0, [])        # (수신 시각, 확정 불꽃 박스) — 화면 표시용
+        self.flame_seen = float("-inf")   # 마지막으로 불꽃을 본 수신 시각(monotonic)
+        self.flame_box = None
+        self.flame_last_event = float("-inf")
         self.blur_faces = False  # 시연용: 화면·저장 사진의 얼굴 블러
         self.faces = (0, [])     # (프레임 수신 시각, 머리 영역 목록)
         self.people_result = None  # (프레임 수신 시각, 사람 있음 True/False/보류 None)
@@ -199,13 +209,14 @@ class FallDetection:
         self.standing_seen = float("-inf")
         self.worker = Thread(target=self.run, daemon=True)
 
-    def annotated(self, rgb, boxes):
+    def annotated(self, rgb, boxes, kind="fall"):
         if self.blur_faces:
             with self.lock:
                 heads = self.faces[1]
             rgb = soft_blur(rgb.copy(), heads)
         image = Image.fromarray(rgb)
-        image = draw_boxes(image, [(box, FALL_COLOR, self.label, True) for box in boxes],
+        color, label = (FLAME_COLOR, "불꽃 의심") if kind == "flame" else (FALL_COLOR, self.label)
+        image = draw_boxes(image, [(box, color, label, True) for box in boxes],
                            self.box_font(image.width))
         output = BytesIO()
         image.save(output, format="JPEG", quality=88)
@@ -214,10 +225,10 @@ class FallDetection:
     def _flush_pending(self, pending, photo):
         """기다리던 사건을 한 번만 저장합니다. photo 가 None 이면(시간 초과) 확정 순간 사진을 씁니다."""
         with self.pending_lock:
-            if self.pending is not pending:
+            if getattr(self, pending["slot"]) is not pending:
                 return
-            self.pending = None
-        event = self.events.record(self.robot, pending["first"], photo or pending["fallback"])
+            setattr(self, pending["slot"], None)
+        event = self.events.record(self.robot, pending["first"], photo or pending["fallback"], pending["kind"])
         if self.on_recorded:
             self.on_recorded(event)  # 경보 화면이 이 사건의 사진 두 장을 보여 줌
 
@@ -273,6 +284,7 @@ class FallDetection:
         image = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
         rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
         height, width = rgb.shape[:2]
+        self._flame_step(image, rgb, received, wall_time, width, height)
         people = self.people.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)).detections
         # 사람 감지·인사(--monitor)용: 연속 2장에서 사람이 보이면 확정, 1장이면 보류(None). 1초 넘게 끊기면 다시 셈
         if received - self.people_last > 1:
@@ -341,7 +353,8 @@ class FallDetection:
                 if self.on_fall:
                     self.on_fall()  # 정지·경보·빨간 LED 명령
                 # 두 번째 사진은 LED 가 바뀐 뒤(LED_PHOTO_DELAY_S 지난 첫 영상)에 찍음. 영상이 끊기면 확정 사진으로 대신 저장
-                pending = {"track": track, "first": track.first, "fallback": photo, "due": received + LED_PHOTO_DELAY_S}
+                pending = {"kind": "fall", "slot": "pending", "box": lambda t=track: t.box,
+                           "first": track.first, "fallback": photo, "due": received + LED_PHOTO_DELAY_S}
                 with self.pending_lock:
                     self.pending = pending
                 timer = Timer(LED_PHOTO_FALLBACK_S, self._flush_pending, args=(pending, None))
@@ -349,10 +362,11 @@ class FallDetection:
                 timer.start()
                 track.reported, track.last_event, track.first = True, received, None
                 fallen_boxes.append(box)
-        pending = self.pending
-        if pending and received >= pending["due"]:
-            box = pending["track"].box
-            self._flush_pending(pending, (wall_time, width, height, box, self.annotated(rgb, [box])))
+        for pending in (self.pending, self.flame_pending):
+            if pending and received >= pending["due"]:
+                box = pending["box"]()
+                self._flush_pending(pending, (wall_time, width, height, box,
+                                              self.annotated(rgb, [box], pending["kind"])))
         # 같은 사람의 연속 두 자세를 확인한 프레임만 도움 요청에 사용합니다.
         person_boxes = []
         for person in people:
@@ -458,8 +472,12 @@ class FallDetection:
         with self.lock:
             face_time, heads = self.faces
             box_time, people, fallen = self.boxes
+            flame_time, flames = self.flame_boxes
         heads = heads if self.blur_faces and heads and now - face_time <= 3 else []
-        fresh = boxes and now - box_time <= 1 and (people or fallen)
+        flames = flames if boxes and now - flame_time <= 1 else []
+        if not (boxes and now - box_time <= 1):
+            people, fallen = [], []
+        fresh = bool(people or fallen or flames)
         if not heads and not fresh:
             return jpeg
         image = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
@@ -473,7 +491,8 @@ class FallDetection:
             return data.tobytes() if ok else None
         picture = Image.fromarray(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
         items = ([(b, PERSON_COLOR, "사람", False) for b in people]
-                 + [(b, FALL_COLOR, self.label, True) for b in fallen])
+                 + [(b, FALL_COLOR, self.label, True) for b in fallen]
+                 + [(b, FLAME_COLOR, "불꽃 의심", True) for b in flames])
         picture = draw_boxes(picture, items, self.box_font(w))
         output = BytesIO()
         picture.save(output, format="JPEG", quality=90)
@@ -485,6 +504,38 @@ class FallDetection:
         if monotonic() - received > 1:
             return "감지 불가", None
         return status, jpeg
+
+    def _flame_step(self, bgr, rgb, received, wall_time, width, height):
+        """불꽃 의심: 확정되면 on_flame(정지·주황 LED) → LED_PHOTO_DELAY_S 뒤 사진으로 사건 기록(쓰러짐과 같은 흐름)."""
+        boxes, new = self.flame.update(bgr, received)
+        with self.lock:
+            self.flame_boxes = (received, boxes)
+            if boxes:
+                self.flame_seen = received
+                self.flame_box = boxes[0]
+        if not (new and boxes) or received - self.flame_last_event < FLAME_COOLDOWN_S:
+            return
+        self.flame_last_event = received
+        photo = (wall_time, width, height, boxes[0], self.annotated(rgb, boxes[:1], "flame"))
+        if self.on_flame:
+            self.on_flame()
+        pending = {"kind": "flame", "slot": "flame_pending", "box": lambda: self.flame_box,
+                   "first": photo, "fallback": photo, "due": received + LED_PHOTO_DELAY_S}
+        with self.pending_lock:
+            self.flame_pending = pending
+        timer = Timer(LED_PHOTO_FALLBACK_S, self._flush_pending, args=(pending, None))
+        timer.daemon = True
+        timer.start()
+
+    def flame_now(self):
+        """1초 안에 불꽃을 봤으면 True(LED 주황)."""
+        with self.lock:
+            return monotonic() - self.flame_seen <= 1.0
+
+    def flame_gone_for(self):
+        """마지막으로 불꽃을 본 뒤 지난 시간(초). 자동 해제 판단용."""
+        with self.lock:
+            return monotonic() - self.flame_seen
 
     def hand_raised(self):
         """최근 HAND_WINDOW_S 안에 손 든 장면이 HAND_FRAMES 장 이상이고 마지막이 1.5초 안이면 True(인사 신호)."""

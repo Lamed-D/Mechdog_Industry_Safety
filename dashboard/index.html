@@ -670,7 +670,7 @@
       <div id="photos"></div>
       <aside class="cc-panel rv-side">
         <p class="cc-eyebrow">사람의 판정</p>
-        <label class="rv-field"><span>판정</span><select id="verdict" required><option value="">미검토</option><option>쓰러짐 확인</option><option>오탐</option><option>판단 보류</option></select></label>
+        <label class="rv-field"><span>판정</span><select id="verdict" required><option value="">미검토</option><option>쓰러짐 확인</option><option>불꽃 확인</option><option>오탐</option><option>판단 보류</option></select></label>
         <label class="rv-field"><span>검토 메모</span><textarea id="review-note" rows="5" maxlength="1000" placeholder="현장 확인 내용, 오탐 이유 등"></textarea></label>
         <button id="save-review" class="rv-save">판정 저장</button>
         <span id="review-time" class="rv-time"></span>
@@ -1115,8 +1115,11 @@ function showLed(s, ok) {
     b.classList.toggle("sel", !!hex && (b.dataset.led ? b.dataset.led === hex : !(hex in LED_NAMES)));
   });
   let text, c;
-  if (s.alert?.alarm && !s.alert.alarm.acked) { text = "쓰러짐 · 빨강 고정"; c = "#f85149"; }
-  else if (warn && s.monitor.obstacle_stop) { text = "장애물 · 주황 고정"; c = "#ff6400"; }
+  const al = s.alert?.alarm;
+  if (al && !al.acked) { [text, c] = al.kind === "flame" ? ["불꽃 · 주황 고정", "#ff7800"] : ["쓰러짐 · 빨강 고정", "#f85149"]; }
+  else if (s.flame_now) { text = "불꽃 · 주황 고정"; c = "#ff7800"; }
+  else if (warn && s.monitor.obstacle_stop) { text = "장애물 · 노랑 고정"; c = "#ffd400"; }
+  else if (warn && s.monitor.greet === "greeting") { text = "인사 · 파랑"; c = "#3b82f6"; }
   else if (warn) { text = "사람 감지 · 초록 고정"; c = "#3fb950"; }
   else if (!hex) { text = ok ? "아직 안 보냄" : "확인 불가"; c = null; }
   else if (hex === "#000000") { text = "현재 꺼짐"; c = null; }
@@ -1135,12 +1138,14 @@ let alarmSeq = null, alarmClosed = null;
 const alarmClock = t => { const d = new Date(t * 1000), p = n => String(n).padStart(2, "0");
                           return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
 const ALARM_BY = { phone: "모바일", ntfy: "ntfy 알림", laptop: "노트북", auto: "자동(사람 일어남)" };
+const KIND = a => a?.kind === "flame" ? "불꽃" : "쓰러짐";  // 경보 종류(쓰러짐 / 불꽃)
+const byName = a => a.acked.by === "auto" && a.kind === "flame" ? "자동(불꽃 사라짐)" : ALARM_BY[a.acked.by] || a.acked.by;
 let popupClosed = null, popupPhoto = null;
 function showPopup(alert, a, active) {
   const pop = $("fall-popup");
   if (!active || popupClosed === a.seq) { pop.hidden = true; return; }
   pop.hidden = false;
-  $("fall-popup-title").textContent = `쓰러짐 감지 · 로봇 ${a.robot}`;
+  $("fall-popup-title").textContent = `${KIND(a)} 감지 · 로봇 ${a.robot}`;
   $("fall-popup-detail").textContent = `감지 ${alarmClock(a.detected)}` +
     (alert.hold > 0 ? ` · 로봇 정지, 이동 차단 ${Math.ceil(alert.hold)}초` : "") + " · 확인 대기 중";
   if (a.event && popupPhoto !== a.event) {
@@ -1169,10 +1174,10 @@ function showAlarm(alert) {
   box.classList.toggle("acked", !active);
   $("fall-alarm-ack").hidden = !active;
   $("fall-alarm-close").hidden = active;
-  $("fall-alarm-title").textContent = active ? `쓰러짐 감지 · 로봇 ${a.robot}` : `쓰러짐 경보 확인됨 · 로봇 ${a.robot}`;
+  $("fall-alarm-title").textContent = active ? `${KIND(a)} 감지 · 로봇 ${a.robot}` : `${KIND(a)} 경보 확인됨 · 로봇 ${a.robot}`;
   $("fall-alarm-detail").textContent = `감지 ${alarmClock(a.detected)}` +
     (alert.hold > 0 ? ` · 이동 차단 ${Math.ceil(alert.hold)}초` : "") +
-    (active ? (alert.robot_link ? " · 본체 LED 빨강·부저 반복 중" : " · 본체 연결 없음(화면 경보만)") : ` · ${ALARM_BY[a.acked.by] || a.acked.by}에서 ${alarmClock(a.acked.at)} 확인`);
+    (active ? (alert.robot_link ? ` · 본체 LED ${a.kind === "flame" ? "주황" : "빨강"}·부저 반복 중` : " · 본체 연결 없음(화면 경보만)") : ` · ${byName(a)}에서 ${alarmClock(a.acked.at)} 확인`);
   const links = [];
   if (alert.mobile_url) links.push("모바일 경보 화면 " + alert.mobile_url);
   if (alert.ntfy) links.push("ntfy " + alert.ntfy.status + (alert.ntfy.at ? " (" + alarmClock(alert.ntfy.at) + ")" : ""));
@@ -1294,7 +1299,7 @@ const archiveUrl = () => $("archive").value === "samples" ? "/api/falls-samples"
 const photoUrl = (id, index) => archiveUrl() + "/" + id + "/photos/" + index;
 const eventSource = event => $("archive").value === "samples" ? "시연 사진" : "로봇 " + event.robot;
 let selectedEvent = null, lastEvent = null, listRequest = 0, shownEvents = [];
-const VERDICT_TONE = { "미검토": "warn", "쓰러짐 확인": "alarm", "오탐": "ok", "판단 보류": "hold" };
+const VERDICT_TONE = { "미검토": "warn", "쓰러짐 확인": "alarm", "불꽃 확인": "alarm", "오탐": "ok", "판단 보류": "hold" };
 const verdictTone = v => VERDICT_TONE[v] || "";
 const dayLabel = seconds => {
   const d = new Date(seconds * 1000), today = new Date();
@@ -1308,7 +1313,7 @@ function renderStats() {
   box.replaceChildren();
   if (!shownEvents.length) return;
   const count = v => shownEvents.filter(e => e.verdict === v).length;
-  const items = [["표시된 기록", shownEvents.length, ""], ["미검토", count("미검토"), "warn"], ["쓰러짐 확인", count("쓰러짐 확인"), "alarm"],
+  const items = [["표시된 기록", shownEvents.length, ""], ["미검토", count("미검토"), "warn"], ["쓰러짐 확인", count("쓰러짐 확인"), "alarm"], ["불꽃 확인", count("불꽃 확인"), "alarm"],
                  ["오탐", count("오탐"), "ok"], ["판단 보류", count("판단 보류"), "hold"]];
   for (const [name, n, tone] of items) {
     const d = document.createElement("div"), s = document.createElement("span"), b = document.createElement("b");
@@ -1327,7 +1332,7 @@ function eventCard(event) {
   body.className = "rv-body";
   const clock = document.createElement("span"), meta = document.createElement("span");
   clock.className = "rv-clock"; clock.textContent = clockLabel(event.detected);
-  meta.className = "rv-meta"; meta.textContent = dayLabel(event.detected) + " · " + eventSource(event);
+  meta.className = "rv-meta"; meta.textContent = KIND(event) + " · " + dayLabel(event.detected) + " · " + eventSource(event);
   body.append(clock, meta);
   if (event.note) { const n = document.createElement("span"); n.className = "rv-note"; n.textContent = event.note; body.append(n); }
   card.append(thumb, body);
@@ -1342,7 +1347,7 @@ function openEvent(event) {
   $("review-list").hidden = true;
   $("review-form").hidden = false;
   $("rv-tools").hidden = true;
-  $("event-sub").textContent = "쓰러짐 의심 · " + eventSource(event);
+  $("event-sub").textContent = KIND(event) + " 의심 · " + eventSource(event);
   $("event-title").textContent = dayLabel(event.detected) + " " + clockLabel(event.detected);
   setBadge($("event-badge"), event.verdict);
   $("photos").replaceChildren();
@@ -1351,7 +1356,7 @@ function openEvent(event) {
     const button = document.createElement("button"), image = new Image();
     const name = index ? "경보 후 (LED 빨강)" : "첫 의심";
     image.src = photoUrl(event.id, index);
-    image.alt = name + " · 쓰러짐 의심 대상 표시";
+    image.alt = name + " · " + KIND(event) + " 의심 대상 표시";
     const title = document.createElement("b"), when = document.createElement("span");
     title.textContent = name;
     when.textContent = new Date(photo.received * 1000).toLocaleTimeString("ko-KR",
@@ -1363,7 +1368,7 @@ function openEvent(event) {
     button.onclick = () => figure.classList.toggle("expanded");
     button.append(image); figure.append(caption, button); $("photos").append(figure);
   });
-  $("verdict").value = event.verdict === "미검토" ? "쓰러짐 확인" : event.verdict;  // 미검토면 '쓰러짐 확인'을 기본으로
+  $("verdict").value = event.verdict === "미검토" ? (event.kind === "flame" ? "불꽃 확인" : "쓰러짐 확인") : event.verdict;  // 미검토면 '쓰러짐 확인'을 기본으로
   $("review-note").value = event.note;
   $("review-time").textContent = event.reviewed ? "마지막 수정 " + localTime(event.reviewed) : "";
 }
@@ -1385,7 +1390,7 @@ async function loadEvents(append = false) {
     $("older").hidden = events.length < 25;
     if (!shownEvents.length) {
       const empty = document.createElement("p");
-      empty.className = "rv-empty"; empty.textContent = "기록된 쓰러짐 의심 사건이 없습니다.";
+      empty.className = "rv-empty"; empty.textContent = "기록된 쓰러짐·불꽃 의심 사건이 없습니다.";
       $("events").append(empty);
     }
     renderStats();
@@ -1467,7 +1472,7 @@ async function ccFrame() {
 let ccFalls = [], ccAcks = [];
 function ccRenderTimeline() {
   const items = [
-    ...ccFalls.map(e => ({ t: e.detected, tag: "감지", tone: "alarm", text: `로봇 ${e.robot} · 쓰러짐 감지`, event: e })),
+    ...ccFalls.map(e => ({ t: e.detected, tag: "감지", tone: "alarm", text: `로봇 ${e.robot} · ${KIND(e)} 감지`, event: e })),
     ...ccAcks.map(x => ({ t: x.t, tag: "확인", tone: "ok", text: x.text })),
   ].sort((a, b) => b.t - a.t);
   const list = $("cc-timeline");
@@ -1501,8 +1506,8 @@ async function ccEvents() {
     const start = new Date(); start.setHours(0, 0, 0, 0);
     ccFalls = (await r.json()).filter(e => e.detected * 1000 >= start.getTime());
     const unreviewed = ccFalls.filter(e => e.verdict === "미검토").length;
-    $("cc-events-info").textContent = ccFalls.length ? `쓰러짐 ${ccFalls.length}건 · 판정 대기 ${unreviewed}건` : "";
-    $("kpi-falls-v").textContent = ccFalls.length + "건";
+    $("cc-events-info").textContent = ccFalls.length ? `감지 ${ccFalls.length}건 · 판정 대기 ${unreviewed}건` : "";
+    $("kpi-falls-v").textContent = ccFalls.filter(e => e.kind !== "flame").length + "건";
     $("kpi-unreviewed-v").textContent = unreviewed + "건";
     $("kpi-falls").dataset.tone = ccFalls.length ? "warn" : "";
     $("kpi-unreviewed").dataset.tone = unreviewed ? "warn" : "";
@@ -1545,7 +1550,7 @@ function showControl(s) {
   // 1단: 요약 카드
   $("kpi-level").dataset.tone = active ? "alarm" : a ? "warn" : "ok";
   $("kpi-level-v").textContent = active ? "L3 긴급" : a ? "확인됨" : "정상";
-  $("kpi-level-s").textContent = active ? "쓰러짐 · 확인 대기" : a ? `${ALARM_BY[a.acked.by] || a.acked.by} ${alarmClock(a.acked.at)}` : "감시 중";
+  $("kpi-level-s").textContent = active ? `${KIND(a)} · 확인 대기` : a ? `${byName(a)} ${alarmClock(a.acked.at)}` : "감시 중";
   const people = alert.people;
   $("kpi-people-now").textContent = !people ? "-" : people.now == null ? "?" : people.now + "명";
   $("kpi-people").dataset.tone = people && people.now > 0 ? "ok" : "";
@@ -1562,7 +1567,7 @@ function showControl(s) {
   $("cc-blur").textContent = alert.blur_faces ? "얼굴 블러 켜짐 ●" : "얼굴 블러 꺼짐 ○";
   $("cc-blur").disabled = !s.fall;
   $("cc-blur").className = "cc-chip cc-chip-tr" + (alert.blur_faces ? " ok" : "");
-  $("cc-detect").textContent = active ? "쓰러짐 감지" : s.fall ? "감지: " + s.fall : "쓰러짐 감지 꺼짐";
+  $("cc-detect").textContent = active ? `${KIND(a)} 감지` : s.fall ? "감지: " + s.fall : "쓰러짐 감지 꺼짐";
   $("cc-detect").className = "cc-chip cc-chip-bl" + (active ? " alarm" : "");
   // 2단 오른쪽: 상황판
   $("cc-status-card").classList.toggle("alarm", active);
@@ -1571,13 +1576,13 @@ function showControl(s) {
   $("cc-ack").hidden = !active;
   if (!a) {
     $("cc-headline").textContent = "정상 감시 중";
-    $("cc-detail").textContent = "쓰러짐 감지 시 관제 센터 · 모바일 · ntfy로 경보 전송";
+    $("cc-detail").textContent = "쓰러짐·불꽃 감지 시 관제 센터 · 모바일 · ntfy로 경보 전송";
   } else if (active) {
-    $("cc-headline").textContent = "쓰러짐 경보";
+    $("cc-headline").textContent = `${KIND(a)} 경보`;
     $("cc-detail").textContent = `로봇 ${a.robot} · 감지 ${alarmClock(a.detected)} · 확인 대기 중`;
   } else {
     $("cc-headline").textContent = "출동 확인됨";
-    $("cc-detail").textContent = `로봇 ${a.robot} · 감지 ${alarmClock(a.detected)} · ${ALARM_BY[a.acked.by] || a.acked.by}에서 ${alarmClock(a.acked.at)} 확인`;
+    $("cc-detail").textContent = `로봇 ${a.robot} · ${KIND(a)} 감지 ${alarmClock(a.detected)} · ${byName(a)}에서 ${alarmClock(a.acked.at)} 확인`;
   }
   const fig = $("cc-robot-fig");
   fig.dataset.mode = active ? "fall" : !linked ? "off" : s.monitor?.obstacle_stop ? "obstacle"
@@ -1586,7 +1591,7 @@ function showControl(s) {
     ? `rgb(${s.led.join(", ")})` : "#3a414c";
   fig.style.setProperty("--led", led);
   $("cc-robot-name").textContent = `MechDog · 로봇 ${s.robot || "?"}`;
-  $("cc-robot-state").textContent = active ? "쓰러짐 경보 · 정지" : !linked ? (s.sensors_only ? "카메라만 연결" : "본체 연결 끊김") : robotState;
+  $("cc-robot-state").textContent = active ? `${KIND(a)} 경보 · 정지` : !linked ? (s.sensors_only ? "카메라만 연결" : "본체 연결 끊김") : robotState;
   if (a && a.event && ccShownEvent !== a.event) {
     ccShownEvent = a.event;
     $("cc-p0").src = `/api/falls/${a.event}/photos/0`;
@@ -1596,8 +1601,8 @@ function showControl(s) {
   // 타임라인: 새 경보면 서버 기록을 다시 읽고, 확인되면 확인 줄을 더함
   const key = a ? a.seq + ":" + (a.acked ? "ack" : "new") : null;
   if (key && key !== ccLastAlarm) {
-    if (a.acked && ccLastAlarm !== null) ccLog(a.acked.by === "auto" ? `사람이 일어나 경보 자동 해제 · 로봇 ${a.robot}`
-                                                   : `${ALARM_BY[a.acked.by] || a.acked.by}에서 출동 확인 · 로봇 ${a.robot}`);
+    if (a.acked && ccLastAlarm !== null) ccLog(a.acked.by === "auto" ? (a.kind === "flame" ? `불꽃이 사라져 경보 자동 해제 · 로봇 ${a.robot}` : `사람이 일어나 경보 자동 해제 · 로봇 ${a.robot}`)
+                                                   : `${byName(a)}에서 출동 확인 · 로봇 ${a.robot}`);
     if (!a.acked) setTimeout(ccEvents, 1500);  // 사진 기록이 저장된 뒤 읽음
     ccLastAlarm = key;
   }
@@ -1608,8 +1613,9 @@ function showControl(s) {
   ccSys("sys-batt", mv == null ? "" : mv < 7000 ? "alarm" : mv < 7400 ? "warn" : "ok", mv == null ? "-" : (mv / 1000).toFixed(2) + " V");
   ccSys("sys-hold", alert.hold > 0 ? "warn" : "ok", alert.hold > 0 ? Math.ceil(alert.hold) + "초 남음" : "없음");
   ccSys("sys-led", !t || !t.has_sonar ? "" : active ? "alarm" : "ok",
-        !t || !t.has_sonar ? "지원 안 함" : active ? "빨강 (쓰러짐)" : s.monitor?.obstacle_stop ? "주황 (장애물)"
-          : s.monitor?.person_stop ? "초록" : "흰색");
+        !t || !t.has_sonar ? "지원 안 함" : active ? (a.kind === "flame" ? "주황 (불꽃)" : "빨강 (쓰러짐)")
+          : s.flame_now ? "주황 (불꽃)" : s.monitor?.obstacle_stop ? "노랑 (장애물)"
+          : s.monitor?.greet === "greeting" ? "파랑 (인사)" : s.monitor?.person_stop ? "초록 (사람)" : "흰색");
   ccSys("sys-mobile", alert.mobile_url ? "ok" : "", alert.mobile_url ? alert.mobile_url.replace(/^http:\/\//, "").replace(/\/$/, "") : "꺼짐");
   ccSys("sys-ntfy", !alert.ntfy ? "" : /실패/.test(alert.ntfy.status) ? "alarm" : "ok",
         !alert.ntfy ? "꺼짐" : alert.ntfy.status + (alert.ntfy.at ? " " + alarmClock(alert.ntfy.at) : ""));

@@ -32,12 +32,14 @@ class Ntfy:
 
     def _send(self, alarm, stopped):
         when = time.strftime("%H:%M:%S", time.localtime(alarm["detected"]))
+        flame = alarm.get("kind") == "flame"
         message = {
             "topic": self.topic,
-            "title": f"쓰러짐 감지 · 로봇 {alarm['robot']}",
-            "message": f"{when} 쓰러진 사람을 확인했습니다." + (" 로봇은 그 자리에 멈췄습니다." if stopped else ""),
+            "title": f"{'불꽃 감지' if flame else '쓰러짐 감지'} · 로봇 {alarm['robot']}",
+            "message": f"{when} " + ("불꽃으로 보이는 것을 확인했습니다." if flame else "쓰러진 사람을 확인했습니다.")
+                       + (" 로봇은 그 자리에 멈췄습니다." if stopped else ""),
             "priority": 5,
-            "tags": ["rotating_light"],
+            "tags": ["fire" if flame else "rotating_light"],
         }
         if self.mobile_url:
             message["click"] = self.mobile_url
@@ -59,7 +61,9 @@ class Ntfy:
         message = {
             "topic": self.topic,
             "title": f"경보 해제 · 로봇 {alarm['robot']}",
-            "message": f"{now} 사람이 일어나 {when} 쓰러짐 경보가 자동 해제되었습니다. 현장 확인은 계속하세요.",
+            "message": (f"{now} 불꽃이 사라져 {when} 불꽃 경보가 자동 해제되었습니다. 현장 확인은 계속하세요."
+                        if alarm.get("kind") == "flame" else
+                        f"{now} 사람이 일어나 {when} 쓰러짐 경보가 자동 해제되었습니다. 현장 확인은 계속하세요."),
             "priority": 3,
             "tags": ["white_check_mark"],
         }

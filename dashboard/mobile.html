@@ -58,6 +58,7 @@
 <script>
 const $ = id => document.getElementById(id);
 const BY = { phone: "모바일", ntfy: "ntfy 알림", laptop: "노트북", auto: "자동(사람 일어남)" };
+const KIND = a => a?.kind === "flame" ? "불꽃" : "쓰러짐";
 let audio = null, soundOn = false, current = null, beepTimer = null, shownEvent = null;
 const clock = t => { const d = new Date(t * 1000), p = n => String(n).padStart(2, "0");
                      return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
@@ -113,17 +114,17 @@ async function poll() {
   $("ack").hidden = !active;
   if (!a) {
     $("headline").textContent = "경보 없음"; $("headline").className = "big";
-    $("detail").textContent = "쓰러짐 감지 시 화면 경고 · 경보음 · 진동";
+    $("detail").textContent = "쓰러짐·불꽃 감지 시 화면 경고 · 경보음 · 진동";
     $("photos").hidden = true;
     return;
   }
   if (active) {
-    $("headline").textContent = "쓰러짐 감지!"; $("headline").className = "big bad";
+    $("headline").textContent = KIND(a) + " 감지!"; $("headline").className = "big bad";
     $("detail").textContent = `로봇 ${a.robot} · ${clock(a.detected)}` +
       (s.hold > 0 ? ` · 로봇 정지 중 (이동 차단 ${Math.ceil(s.hold)}초)` : "");
   } else {
-    $("headline").textContent = a.acked.by === "auto" ? "확인됨 (사람 일어남)" : "확인됨"; $("headline").className = "big ok";
-    $("detail").textContent = `로봇 ${a.robot} · 감지 ${clock(a.detected)} · ${BY[a.acked.by] || a.acked.by}에서 ${clock(a.acked.at)} 확인`;
+    $("headline").textContent = a.acked.by === "auto" ? (a.kind === "flame" ? "확인됨 (불꽃 사라짐)" : "확인됨 (사람 일어남)") : "확인됨"; $("headline").className = "big ok";
+    $("detail").textContent = `로봇 ${a.robot} · ${KIND(a)} 감지 ${clock(a.detected)} · ${a.acked.by === "auto" && a.kind === "flame" ? "자동(불꽃 사라짐)" : BY[a.acked.by] || a.acked.by}에서 ${clock(a.acked.at)} 확인`;
   }
   if (a.event && shownEvent !== a.event) {
     shownEvent = a.event;
