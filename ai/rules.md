@@ -77,7 +77,7 @@ AI가 읽을 규칙·설계·도구는 모두 이 폴더(`ai/`)에 둡니다.
 ## 6. 문서
 
 - AI용 규칙·설계·도구는 `ai/`에, 사람용은 `README.md` 하나(짧게, 자세한 건 `ai/` 링크)만 둡니다.
-  최상위에는 사람이 보는 소프트웨어(`firmware/`, `dashboard/`)와 `ai/`만 둡니다. `tools/`는 사용자 전용 커밋 훅 자리입니다.
+  최상위에는 사람이 보는 소프트웨어(`firmware/`, `dashboard/`), 발표 자료(`presentation/`)와 `ai/`만 둡니다. `tools/`는 사용자 전용 커밋 훅 자리입니다.
 - 코드를 바꾸면 관련 `ai/` 문서를 같은 PR에서 고칩니다. 새 문서를 늘리기보다 기존 파일에 합칩니다.
 
 | 파일 | 내용 |
@@ -90,11 +90,11 @@ AI가 읽을 규칙·설계·도구는 모두 이 폴더(`ai/`)에 둡니다.
 | [robot-tests.md](robot-tests.md) | 실물 확인 절차·결과 양식 |
 | [`tools/`](tools/) | 에이전트 설정 스크립트 (펌웨어 빌드는 사람과 같은 [`../firmware/build.py`](../firmware/build.py), [firmware.md](firmware.md) 0절) |
 | [lidar-frozen.md](lidar-frozen.md) | 라이다 — **동결**(표시만, 추가 개발 금지) |
-| [scenario.md](scenario.md) | 새 시나리오 (설계 예정) |
+| [scenario.md](scenario.md) | 시나리오: 독거노인 사고예방 순찰(쓰러짐·불꽃·LED·순찰), 두 로봇 협동 |
 
 ## 7. 현재 범위
 
 - 장비: MechDog 1대 + 앞쪽 ESP32-S3 비전 모듈 + 등 위 RPLIDAR A1M8, Windows 노트북 1대. 나중에 같은 세트 A/B 2대로 협업 확장.
 - 메인 보드 펌웨어는 `firmware/robot/python/`(MicroPython, 주)과 `firmware/robot/arduino/` 둘 다 유지.
-- 라이다는 USB 연결로 대시보드 표시 시연 수준으로 동결. 지도는 앞으로 VSLAM.
+- 라이다는 USB 연결로 대시보드 표시 시연 수준으로 동결. 순찰은 AprilTag 표식으로 합니다.
 - 실장비로만 확인합니다. 가짜 장비·모의 서버·자동 테스트는 두지 않습니다.
